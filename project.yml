@@ -1,7 +1,9 @@
 name: VocalHelper
 options:
+  # The oldest supported system, not a pin: the app runs on this version and every later one.
+  # Without it Xcode uses its own SDK version, and the app would not open on anything older.
   deploymentTarget:
-    macOS: "14.0"
+    macOS: "26.0"
 packages:
   VocalCore:
     path: VocalCore
@@ -15,6 +17,7 @@ targets:
     info:
       path: VocalHelper/Info.plist
       properties:
+        # Shown in the system dialog that asks for the microphone; without it macOS kills the app.
         NSMicrophoneUsageDescription: Vocal Helper uses the microphone to measure the pitch of your singing.
     entitlements:
       path: VocalHelper/VocalHelper.entitlements

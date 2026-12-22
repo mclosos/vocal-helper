@@ -1,14 +1,14 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
     name: "VocalCore",
-    platforms: [.macOS(.v14), .iOS(.v17)],
+    platforms: [.macOS(.v26), .iOS(.v17)],
     products: [
         .library(name: "VocalCore", targets: ["VocalCore"]),
     ],
     dependencies: [
-        // Lock-free indices for the audio ring buffer; `Synchronization` needs macOS 15.
+        // Lock-free indices for the audio ring buffer.
         .package(url: "https://github.com/apple/swift-atomics", from: "1.2.0"),
     ],
     targets: [
