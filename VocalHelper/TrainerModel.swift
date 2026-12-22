@@ -204,6 +204,8 @@ final class TrainerModel {
     }
 
     func selectStep(_ index: Int) {
+        // An arrow key past either end must not cut off the reference that is playing.
+        guard steps.indices.contains(index) else { return }
         cancelPlayback()
         updateEngine { $0.select(index: index) }
     }
