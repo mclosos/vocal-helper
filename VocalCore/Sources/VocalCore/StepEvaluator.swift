@@ -4,11 +4,19 @@ import Foundation
 public enum TargetRule: Sendable, Equatable, Codable {
     /// M1/M2: the exact note, octave included.
     case note(midi: Int)
+    /// M3: the nearest allowed note of the set.
+    case scale(ScaleSet)
+
+    /// Scale practice has no goal to reach, so it runs until it is stopped.
+    var isContinuous: Bool {
+        if case .scale = self { true } else { false }
+    }
 
     /// The note a sung frequency is measured against.
     func target(for hz: Double, a4: Double) -> Int? {
         switch self {
         case let .note(midi): midi
+        case let .scale(scale): scale.nearestAllowedMidi(toHz: hz, a4: a4)
         }
     }
 }
@@ -67,6 +75,8 @@ public struct StepEvaluator: Sendable {
     public mutating func add(_ frame: PitchFrame) -> ScoredFrame {
         var target: Int?
         var cents: Double?
+        var detectedInSet: Bool?
+        var detectedInRange: Bool?
         if awaitsPause {
             listenForPause(frame)
         }
@@ -82,6 +92,11 @@ public struct StepEvaluator: Sendable {
             cents = target.map {
                 PitchMath.cents(hz, relativeTo: PitchMath.hz(fromMidi: Double($0), a4: a4))
             }
+            if case let .scale(scale) = rule {
+                let sung = PitchMath.nearestMidi(toHz: hz, a4: a4)
+                detectedInSet = scale.pitchClasses.contains(PitchMath.pitchClass(midi: sung))
+                detectedInRange = scale.isInRange(midi: sung)
+            }
         } else if case let .note(midi) = rule {
             target = midi
         }
@@ -91,7 +106,9 @@ public struct StepEvaluator: Sendable {
             frame: frame,
             targetMidi: target,
             cents: cents,
-            counted: !inOnset && !awaitsPause
+            counted: !inOnset && !awaitsPause,
+            detectedInSet: detectedInSet,
+            detectedInRange: detectedInRange
         )
         frames.append(scored)
         isSuccess = isSuccess || meetsCriterion(at: frame.timestamp)

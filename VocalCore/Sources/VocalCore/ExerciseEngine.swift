@@ -100,6 +100,7 @@ public struct ExerciseEngine: Sendable {
         if skipsReferenceTail, frame.timestamp < start + Self.referenceTail { return }
 
         currentEvaluator?.add(frame)
+        guard currentStep?.rule.isContinuous == false else { return }
         if currentEvaluator?.isSuccess == true {
             finishAttempt(.success)
             succeeded()

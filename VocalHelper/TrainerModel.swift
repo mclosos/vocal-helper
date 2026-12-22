@@ -89,6 +89,7 @@ final class TrainerModel {
     static func note(of step: Step) -> Int? {
         switch step.rule {
         case let .note(midi): midi
+        case .scale: nil
         }
     }
 

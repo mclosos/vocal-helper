@@ -8,12 +8,25 @@ public struct ScoredFrame: Sendable, Equatable, Codable {
     public var cents: Double?
     /// `false` while the frame must not be graded, as during the onset of a voiced segment.
     public var counted: Bool
+    /// Scale practice only: whether the sung note's class is in the set.
+    public var detectedInSet: Bool?
+    /// Scale practice only: whether the sung note is within the range.
+    public var detectedInRange: Bool?
 
-    public init(frame: PitchFrame, targetMidi: Int?, cents: Double?, counted: Bool) {
+    public init(
+        frame: PitchFrame,
+        targetMidi: Int?,
+        cents: Double?,
+        counted: Bool,
+        detectedInSet: Bool? = nil,
+        detectedInRange: Bool? = nil
+    ) {
         self.frame = frame
         self.targetMidi = targetMidi
         self.cents = cents
         self.counted = counted
+        self.detectedInSet = detectedInSet
+        self.detectedInRange = detectedInRange
     }
 }
 
