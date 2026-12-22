@@ -20,8 +20,14 @@ final class TrainerModel {
     private(set) var channelCount = 1
     var inputChannel = 0 {
         didSet {
-            if inputChannel != oldValue, case .running = audioState { start() }
+            // Also in error states, so that a later automatic restart uses the new channel.
+            if inputChannel != oldValue, audioState != .stopped { start() }
         }
+    }
+    /// Set while the chosen channel does not exist on the device and the first one is used instead.
+    var unavailableChannel: Int? {
+        guard case let .running(_, _, channel) = audioState, channel != inputChannel else { return nil }
+        return inputChannel
     }
 
     private let input = AudioInput()

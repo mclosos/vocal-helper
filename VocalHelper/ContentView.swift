@@ -6,24 +6,20 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 16) {
+            AudioStatusView(state: model.audioState, retry: model.start)
             readout
             ProgressView(value: model.display.level) {
                 Text("Microphone level")
             }
             .frame(maxWidth: 280)
 
-            Picker("Input channel", selection: $model.inputChannel) {
-                ForEach(0..<model.channelCount, id: \.self) { channel in
-                    Text("Input \(channel + 1)").tag(channel)
-                }
-            }
-            .frame(maxWidth: 280)
+            channelPicker
 
             HStack {
                 Button("Start") { model.start() }
                     .disabled(isRunning)
                 Button("Stop") { model.stop() }
-                    .disabled(!isRunning)
+                    .disabled(model.audioState == .stopped)
             }
 
             Text(status)
@@ -31,6 +27,24 @@ struct ContentView: View {
         }
         .padding(24)
         .frame(minWidth: 480, minHeight: 360)
+    }
+
+    private var channelPicker: some View {
+        VStack(spacing: 4) {
+            Picker("Input channel", selection: $model.inputChannel) {
+                // The selection stays listed even if the current device has fewer channels.
+                ForEach(0..<max(model.channelCount, model.inputChannel + 1), id: \.self) { channel in
+                    Text("Input \(channel + 1)").tag(channel)
+                }
+            }
+            .frame(maxWidth: 280)
+
+            if let channel = model.unavailableChannel {
+                Text("Input \(channel + 1) is not available on this device, using Input 1.")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
     }
 
     private var readout: some View {
