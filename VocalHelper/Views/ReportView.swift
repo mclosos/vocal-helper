@@ -8,6 +8,8 @@ struct ReportView: View {
     /// Called with the index of the step to sing again.
     let retry: (Int) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var export: CSVDocument?
+    @State private var exportError: String?
 
     private struct Row: Identifiable {
         var id: UUID
@@ -66,8 +68,11 @@ struct ReportView: View {
             .monospacedDigit()
 
             HStack {
-                Button("Export CSV…") {}
-                    .disabled(true)
+                Button("Export CSV…") { export = CSVDocument(text: CSVExporter.csv(session)) }
+                if let exportError {
+                    Text(exportError)
+                        .foregroundStyle(.orange)
+                }
                 Spacer()
                 Button("Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
@@ -75,6 +80,18 @@ struct ReportView: View {
         }
         .padding(20)
         .frame(minWidth: 960, minHeight: 460)
+        .fileExporter(
+            isPresented: Binding(get: { export != nil }, set: { if !$0 { export = nil } }),
+            document: export,
+            contentType: .commaSeparatedText,
+            defaultFilename: "vocal-helper-\(session.startedAt.formatted(.iso8601.year().month().day()))"
+        ) { result in
+            if case let .failure(error) = result {
+                exportError = "Cannot export: \(error.localizedDescription)"
+            } else {
+                exportError = nil
+            }
+        }
     }
 
     private func aggregates(_ report: SessionReport) -> some View {
