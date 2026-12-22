@@ -27,6 +27,12 @@ struct ControlsPanel: View {
                         .keyboardShortcut(.escape, modifiers: [])
                         .disabled(model.audioState == .stopped && model.phase == .idle)
                 }
+                HStack {
+                    Button("End session") { model.endSession() }
+                        .disabled(!model.canEndSession)
+                    Button("Report") { model.showReport() }
+                        .disabled(model.sessionAttempts.isEmpty)
+                }
                 switch model.mode {
                 case .single:
                     LabeledContent("Target") {

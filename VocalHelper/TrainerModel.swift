@@ -47,6 +47,13 @@ final class TrainerModel {
     /// Attempts at the current exercise, in order.
     private(set) var attempts: [Attempt] = []
 
+    /// The report on screen.
+    var report: SessionSnapshot?
+    /// Attempts since the session began; it outlives target changes in the single-note mode.
+    private(set) var sessionAttempts: [Attempt] = []
+    /// Single-note steps of the session, one per note, in the order they were first sung.
+    private var sessionSteps: [Step] = []
+    private var singleSteps: [Int: Step] = [:]
     var settings: TrainerSettings {
         didSet { settingsChanged(from: oldValue) }
     }
@@ -234,6 +241,62 @@ final class TrainerModel {
         Task { await input.start(channel: settings.inputChannel) }
     }
 
+    // MARK: - Session
+
+    var canEndSession: Bool { !sessionAttempts.isEmpty || phase == .listening }
+
+    /// Shows the session so far without ending it.
+    func showReport() {
+        report = snapshot()
+    }
+
+    func endSession() {
+        cancelPlayback()
+        updateEngine { $0.stop() }
+        report = closeSession()
+        rebuildEngine()
+    }
+
+    /// Whether the steps of a report are still the ones of the current exercise.
+    func canRetry(_ session: SessionSnapshot) -> Bool {
+        session.mode == mode && (mode == .single || (mode == .sequence && session.steps.map(\.rule) == steps.map(\.rule)))
+    }
+
+    func retry(_ session: SessionSnapshot, step index: Int) {
+        guard canRetry(session), session.steps.indices.contains(index) else { return }
+        if mode == .sequence {
+            selectStep(index)
+        } else if let midi = Self.note(of: session.steps[index]) {
+            selectTarget(midi)
+        }
+    }
+
+    /// `nil` while nothing has been sung.
+    private func snapshot() -> SessionSnapshot? {
+        guard !sessionAttempts.isEmpty else { return nil }
+        let exerciseName = switch mode {
+        case .single: "Single note"
+        case .sequence: sequence.name
+        case .scale: scale.name
+        }
+        return SessionSnapshot(
+            mode: mode,
+            exerciseName: exerciseName,
+            steps: mode == .single ? sessionSteps : steps,
+            attempts: sessionAttempts,
+            frameDuration: engine.frameDuration,
+            a4: settings.a4
+        )
+    }
+
+    private func closeSession() -> SessionSnapshot? {
+        let session = snapshot()
+        sessionAttempts = []
+        sessionSteps = []
+        singleSteps = [:]
+        return session
+    }
+
     // MARK: - Exercise
 
     private var isRunning: Bool {
@@ -286,16 +349,21 @@ final class TrainerModel {
         }
     }
 
-    /// Records a live attempt before the exercise is replaced.
+    /// Records a live attempt before the exercise is replaced, and ends the session with it.
     private func leaveExercise() {
+        abandonAttempt()
+        _ = closeSession()
+    }
+
+    private func abandonAttempt() {
         cancelPlayback()
         updateEngine { $0.repeatCurrent() }
     }
 
     private func selectTarget(_ midi: Int) {
         guard midi != selectedMidi else { return }
-        // A reference that is still playing belongs to the old target.
-        leaveExercise()
+        // A reference that is still playing belongs to the old target. The session goes on.
+        abandonAttempt()
         selectedMidi = midi
         rebuildEngine()
     }
@@ -319,7 +387,7 @@ final class TrainerModel {
 
     private func rebuildEngine() {
         let newSteps = switch mode {
-        case .single: [Step(rule: .note(midi: selectedMidi))]
+        case .single: [singleStep(selectedMidi)]
         case .sequence: sequence.makeSteps()
         case .scale: [Step(rule: .scale(scale))]
         }
@@ -331,6 +399,13 @@ final class TrainerModel {
         display.cents = nil
     }
 
+    /// The same step for the same note, so that its attempts add up in the report.
+    private func singleStep(_ midi: Int) -> Step {
+        let step = singleSteps[midi] ?? Step(rule: .note(midi: midi))
+        singleSteps[midi] = step
+        return step
+    }
+
     private func updateEngine(_ change: (inout ExerciseEngine) -> Void) {
         change(&engine)
         if phase != engine.phase {
@@ -340,7 +415,15 @@ final class TrainerModel {
             currentIndex = engine.currentIndex
         }
         if attempts.count != engine.attempts.count {
+            let new = engine.attempts.dropFirst(attempts.count)
             attempts = engine.attempts
+            sessionAttempts += new
+            if mode == .single {
+                for step in steps where new.contains(where: { $0.stepID == step.id })
+                    && !sessionSteps.contains(where: { $0.id == step.id }) {
+                    sessionSteps.append(step)
+                }
+            }
         }
     }
 

@@ -48,6 +48,14 @@ struct ContentView: View {
         }
         .padding(16)
         .frame(minWidth: 860, minHeight: 720)
+        .sheet(item: $model.report) { session in
+            ReportView(
+                session: session,
+                thresholds: model.settings.thresholds,
+                canRetry: model.canRetry(session),
+                retry: { model.retry(session, step: $0) }
+            )
+        }
     }
 
     private var tuner: some View {

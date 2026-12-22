@@ -1,0 +1,149 @@
+import SwiftUI
+import VocalCore
+
+struct ReportView: View {
+    let session: SessionSnapshot
+    let thresholds: Thresholds
+    let canRetry: Bool
+    /// Called with the index of the step to sing again.
+    let retry: (Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private struct Row: Identifiable {
+        var id: UUID
+        var index: Int
+        var target: String
+        var detected: String
+        var signed: String
+        var absolute: String
+        var semitones: String
+        var inTolerance: String
+        var stableHit: String
+        var coverage: String
+        var attempts: Int
+        var accuracy: Accuracy
+    }
+
+    var body: some View {
+        let report = session.report(thresholds: thresholds)
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Report: \(session.exerciseName)")
+                .font(.title2.bold())
+            Text("Green ≤ \(Int(thresholds.green)) ¢, red > \(Int(thresholds.red)) ¢, A4 = \(Int(session.a4)) Hz")
+                .foregroundStyle(.secondary)
+
+            aggregates(report)
+
+            Table(of: Row.self) {
+                Group {
+                    TableColumn("Step") { (row: Row) in Text("\(row.index + 1)") }
+                        .width(36)
+                    TableColumn("Target", value: \Row.target)
+                    TableColumn("Sung", value: \Row.detected)
+                    TableColumn("Signed") { (row: Row) in
+                        Text("\(row.signed) \(row.accuracy.symbol)")
+                            .foregroundStyle(row.accuracy.color)
+                    }
+                    TableColumn("Absolute", value: \Row.absolute)
+                    TableColumn("Wrong note", value: \Row.semitones)
+                }
+                Group {
+                    TableColumn("In tolerance", value: \Row.inTolerance)
+                    TableColumn("Stable hit", value: \Row.stableHit)
+                    TableColumn("Signal", value: \Row.coverage)
+                    TableColumn("Attempts") { (row: Row) in Text("\(row.attempts)") }
+                    TableColumn("") { (row: Row) in
+                        Button("Retry") {
+                            dismiss()
+                            retry(row.index)
+                        }
+                        .disabled(!canRetry)
+                    }
+                }
+            } rows: {
+                ForEach(rows(report)) { TableRow($0) }
+            }
+            .monospacedDigit()
+
+            HStack {
+                Button("Export CSV…") {}
+                    .disabled(true)
+                Spacer()
+                Button("Close") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 960, minHeight: 460)
+    }
+
+    private func aggregates(_ report: SessionReport) -> some View {
+        let latest = report.latestAttempts
+        let all = report.allAttempts
+        let lines: [(String, (AggregateStats) -> String)] = [
+            ("Attempts", { "\($0.attemptCount)" }),
+            ("Median error, signed", { Self.signed($0.medianSignedCents) }),
+            ("Median error, absolute", { Self.absolute($0.medianAbsCents) }),
+            ("In tolerance", { Self.percent($0.inToleranceRatio) }),
+            ("Signal coverage", { Self.percent($0.validCoverage) }),
+            ("Stable hit, total", { Self.seconds($0.totalStableHit) }),
+        ]
+        return Grid(alignment: .leading, horizontalSpacing: 32, verticalSpacing: 4) {
+            GridRow {
+                Text("")
+                Text("Latest attempts").bold()
+                Text("All attempts").bold()
+            }
+            ForEach(lines, id: \.0) { title, value in
+                GridRow {
+                    Text(title)
+                    Text(value(latest))
+                    Text(value(all))
+                }
+            }
+        }
+        .monospacedDigit()
+    }
+
+    private func rows(_ report: SessionReport) -> [Row] {
+        report.steps.enumerated().map { index, step in
+            let stats = step.latestStats
+            let target = TrainerModel.note(of: step.step).map { PitchMath.noteName(midi: $0) }
+            return Row(
+                id: step.step.id,
+                index: index,
+                target: target ?? "Scale practice",
+                detected: stats?.detectedMidi.map { PitchMath.noteName(midi: $0) } ?? "—",
+                signed: Self.signed(stats?.medianSignedCents),
+                absolute: Self.absolute(stats?.medianAbsCents),
+                semitones: Self.semitones(stats?.semitoneOffset),
+                inTolerance: Self.percent(stats?.inToleranceRatio),
+                stableHit: stats.map { Self.seconds($0.longestStableHit) } ?? "—",
+                coverage: Self.percent(stats?.validCoverage),
+                attempts: step.attemptCount,
+                accuracy: thresholds.classify(cents: stats?.medianSignedCents)
+            )
+        }
+    }
+
+    private static func signed(_ cents: Double?) -> String {
+        cents?.signedCents ?? "—"
+    }
+
+    private static func absolute(_ cents: Double?) -> String {
+        cents.map { "\($0.formatted(.number.precision(.fractionLength(0)))) ¢" } ?? "—"
+    }
+
+    private static func percent(_ ratio: Double?) -> String {
+        ratio?.formatted(.percent.precision(.fractionLength(0))) ?? "—"
+    }
+
+    private static func seconds(_ value: TimeInterval) -> String {
+        "\(value.formatted(.number.precision(.fractionLength(2)))) s"
+    }
+
+    private static func semitones(_ offset: Int?) -> String {
+        guard let offset, offset != 0 else { return "—" }
+        return "\(offset.formatted(.number.sign(strategy: .always()))) semitones"
+    }
+}
