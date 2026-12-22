@@ -9,7 +9,7 @@ public enum AudioInputState: Sendable, Equatable {
     case noInputDevice
     /// The device in use went away. Capture does not move to another one until asked to.
     case deviceDisconnected(name: String)
-    case running(sampleRate: Double, channelCount: Int, channel: Int)
+    case running(sampleRate: Double, channelCount: Int, channel: Int, device: String)
     case failed(String)
 }
 
@@ -111,8 +111,13 @@ public final class AudioInput {
         }
         #if os(macOS)
         device = AudioDevices.defaultInputID().map { ($0, AudioDevices.name(of: $0) ?? "Input device") }
+        let deviceName = device?.name ?? "Input device"
+        #else
+        let deviceName = "Input device"
         #endif
-        state = .running(sampleRate: format.sampleRate, channelCount: channelCount, channel: channel)
+        state = .running(
+            sampleRate: format.sampleRate, channelCount: channelCount, channel: channel, device: deviceName
+        )
     }
 
     private func close() {

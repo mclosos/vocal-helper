@@ -132,8 +132,9 @@ struct ContentView: View {
         case .permissionDenied: "Microphone access denied"
         case .noInputDevice: "No input device"
         case .deviceDisconnected: "Input device disconnected"
-        case let .running(sampleRate, _, channel):
-            "Listening: input \(channel + 1), \(Int(sampleRate)) Hz"
+        // The device is named, so that a move to another microphone cannot go unnoticed.
+        case let .running(sampleRate, _, channel, device):
+            "Listening: \(device), input \(channel + 1), \(Int(sampleRate)) Hz"
         case let .failed(message): "Audio error: \(message)"
         }
     }

@@ -70,7 +70,7 @@ final class TrainerModel {
     }
     /// Set while the chosen channel does not exist on the device and the first one is used instead.
     var unavailableChannel: Int? {
-        guard case let .running(_, _, channel) = audioState, channel != settings.inputChannel else { return nil }
+        guard case let .running(_, _, channel, _) = audioState, channel != settings.inputChannel else { return nil }
         return settings.inputChannel
     }
 
@@ -345,7 +345,7 @@ final class TrainerModel {
     /// Records while the option is on, a session is open and audio is coming in.
     private func updateRecording() {
         let wanted = settings.recordRawAudio && sessionStartedAt != nil && !recordingFailed
-        guard wanted, let analyzer, case let .running(sampleRate, _, _) = audioState else {
+        guard wanted, let analyzer, case let .running(sampleRate, _, _, _) = audioState else {
             stopRecording()
             return
         }
@@ -653,7 +653,7 @@ final class TrainerModel {
         if phase == .listening {
             updateEngine { $0.stop() }
         }
-        guard case let .running(sampleRate, channelCount, _) = state else { return }
+        guard case let .running(sampleRate, channelCount, _, _) = state else { return }
         self.channelCount = channelCount
 
         let config = AnalysisConfig.forSampleRate(sampleRate, minHz: settings.gate.minHz)
