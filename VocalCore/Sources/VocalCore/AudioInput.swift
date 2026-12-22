@@ -70,8 +70,17 @@ public final class AudioInput {
             return
         }
 
+        // The receiver reads one Float32 buffer per channel.
+        guard format.commonFormat == .pcmFormatFloat32, !format.isInterleaved else {
+            state = .failed("Unsupported input format")
+            return
+        }
+
         ring.reset()
-        input.installTap(onBus: 0, bufferSize: 1024, format: nil, block: Self.makeTapBlock(ring: ring, channel: channel))
+        // A sink node rather than a tap: taps deliver 100 ms at a time at best, which is too slow for live feedback.
+        let sink = AVAudioSinkNode(receiverBlock: Self.makeReceiver(ring: ring, channel: channel))
+        engine.attach(sink)
+        engine.connect(input, to: sink, format: format)
         self.engine = engine
         observeConfigurationChanges(of: engine)
         do {
@@ -88,7 +97,6 @@ public final class AudioInput {
     private func close() {
         configurationObserver?.cancel()
         configurationObserver = nil
-        engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
     }
@@ -121,13 +129,18 @@ public final class AudioInput {
     }
 
     /// Built outside the main actor: a closure formed in an isolated method would trap on the audio thread.
-    private nonisolated static func makeTapBlock(ring: SampleRingBuffer, channel: Int) -> AVAudioNodeTapBlock {
-        { buffer, _ in
+    private nonisolated static func makeReceiver(
+        ring: SampleRingBuffer,
+        channel: Int
+    ) -> AVAudioSinkNodeReceiverBlock {
+        { _, frameCount, inputData in
             // Only copy the samples out: no allocation, locks, logging or UI here.
-            guard let channels = buffer.floatChannelData,
-                  let index = channelIndex(channel, channelCount: Int(buffer.format.channelCount))
-            else { return }
-            ring.write(channels[index], count: Int(buffer.frameLength))
+            let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inputData))
+            guard let index = channelIndex(channel, channelCount: buffers.count),
+                  let samples = buffers[index].mData
+            else { return noErr }
+            ring.write(samples.assumingMemoryBound(to: Float.self), count: Int(frameCount))
+            return noErr
         }
     }
 }
