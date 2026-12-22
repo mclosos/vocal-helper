@@ -93,6 +93,8 @@ final class TrainerModel {
     private var analyzer: PitchAnalyzer?
     private var frameTask: Task<Void, Never>?
     private var playbackTask: Task<Void, Never>?
+    /// Set while a key preview has interrupted a scale practice that goes on afterwards.
+    private var resumesPractice = false
     /// Changes on every frame, so views observe the properties copied out of it instead.
     @ObservationIgnored private var engine: ExerciseEngine
     private var smoother = MedianSmoother()
@@ -438,6 +440,7 @@ final class TrainerModel {
     private func cancelPlayback() {
         playbackTask?.cancel()
         playbackTask = nil
+        resumesPractice = false
         referencePlayer.stop()
     }
 
@@ -452,13 +455,21 @@ final class TrainerModel {
 
     /// Plays a note without grading it; a scale practice that was running goes on afterwards.
     private func preview(_ midi: Int) {
-        let resumes = mode == .scale && phase == .listening
+        let resumes = mode == .scale && isPracticing
         play { [self] in
             updateEngine { $0.referenceStarted() }
             await playTone(midi)
             guard !Task.isCancelled else { return }
+            resumesPractice = false
             endReference(listen: resumes)
         }
+        // After `play`, which clears it.
+        resumesPractice = resumes
+    }
+
+    /// Listening, or about to again once a preview ends.
+    private var isPracticing: Bool {
+        phase == .listening || resumesPractice
     }
 
     private func endReference(listen: Bool) {
@@ -554,7 +565,7 @@ final class TrainerModel {
 
     /// Practice goes on with the new set if it was running.
     private func replaceScale(with scale: ScaleSet) {
-        let resumes = phase == .listening
+        let resumes = isPracticing
         leaveExercise()
         self.scale = scale
         rebuildEngine()
