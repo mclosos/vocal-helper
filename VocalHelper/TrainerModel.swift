@@ -18,18 +18,21 @@ final class TrainerModel {
     private(set) var display = Display()
     /// Channels of the current input device; kept while stopped so the picker stays usable.
     private(set) var channelCount = 1
-    var inputChannel = 0 {
+    var settings: TrainerSettings {
         didSet {
+            guard settings != oldValue else { return }
+            store.save(settings)
             // Also in error states, so that a later automatic restart uses the new channel.
-            if inputChannel != oldValue, audioState != .stopped { start() }
+            if settings.inputChannel != oldValue.inputChannel, audioState != .stopped { start() }
         }
     }
     /// Set while the chosen channel does not exist on the device and the first one is used instead.
     var unavailableChannel: Int? {
-        guard case let .running(_, _, channel) = audioState, channel != inputChannel else { return nil }
-        return inputChannel
+        guard case let .running(_, _, channel) = audioState, channel != settings.inputChannel else { return nil }
+        return settings.inputChannel
     }
 
+    private let store = SettingsStore()
     private let input = AudioInput()
     private var analyzer: PitchAnalyzer?
     private var frameTask: Task<Void, Never>?
@@ -39,13 +42,14 @@ final class TrainerModel {
     private let publishInterval: TimeInterval = 0.033
 
     init() {
+        settings = store.load()
         input.onStateChange = { [weak self] state in
             self?.audioStateChanged(to: state)
         }
     }
 
     func start() {
-        Task { await input.start(channel: inputChannel) }
+        Task { await input.start(channel: settings.inputChannel) }
     }
 
     func stop() {
@@ -61,8 +65,8 @@ final class TrainerModel {
         let analyzer = PitchAnalyzer(
             ring: input.ring,
             sampleRate: sampleRate,
-            gate: SignalGate(),
-            config: .forSampleRate(sampleRate)
+            gate: settings.gate,
+            config: .forSampleRate(sampleRate, minHz: settings.gate.minHz)
         )
         self.analyzer = analyzer
         let frames = analyzer.frames()

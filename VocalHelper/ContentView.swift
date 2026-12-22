@@ -31,9 +31,9 @@ struct ContentView: View {
 
     private var channelPicker: some View {
         VStack(spacing: 4) {
-            Picker("Input channel", selection: $model.inputChannel) {
+            Picker("Input channel", selection: $model.settings.inputChannel) {
                 // The selection stays listed even if the current device has fewer channels.
-                ForEach(0..<max(model.channelCount, model.inputChannel + 1), id: \.self) { channel in
+                ForEach(0..<max(model.channelCount, model.settings.inputChannel + 1), id: \.self) { channel in
                     Text("Input \(channel + 1)").tag(channel)
                 }
             }
