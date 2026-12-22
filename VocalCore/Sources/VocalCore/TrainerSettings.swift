@@ -5,6 +5,8 @@ public struct TrainerSettings: Sendable, Equatable, Codable {
     public var a4: Double = 440
     public var thresholds = Thresholds()
     public var gate = SignalGate()
+    /// `nil` follows the system input.
+    public var inputDevice: InputDevice?
     public var inputChannel = 0
     /// 0...1.
     public var referenceVolume: Float = 0.7
@@ -31,6 +33,7 @@ public struct TrainerSettings: Sendable, Equatable, Codable {
         try decode(.a4, into: &a4)
         try decode(.thresholds, into: &thresholds)
         try decode(.gate, into: &gate)
+        inputDevice = try values.decodeIfPresent(InputDevice.self, forKey: .inputDevice)
         try decode(.inputChannel, into: &inputChannel)
         try decode(.referenceVolume, into: &referenceVolume)
         try decode(.referenceDuration, into: &referenceDuration)

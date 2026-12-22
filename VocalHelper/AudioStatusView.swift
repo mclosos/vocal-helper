@@ -5,6 +5,8 @@ import VocalCore
 /// Explains an audio problem the user can fix. Empty while stopped or running.
 struct AudioStatusView: View {
     let state: AudioInputState
+    /// Whether a particular input device is chosen in the app, rather than the system one.
+    let hasChosenDevice: Bool
     let retry: () -> Void
 
     var body: some View {
@@ -20,6 +22,10 @@ struct AudioStatusView: View {
             }
         case .noInputDevice:
             banner("No input device. Connect your microphone or audio interface") {
+                Button("Retry", action: retry)
+            }
+        case let .deviceDisconnected(name) where hasChosenDevice:
+            banner("\(name) is not connected. Reconnect it, or choose another input device under Audio.") {
                 Button("Retry", action: retry)
             }
         case let .deviceDisconnected(name):

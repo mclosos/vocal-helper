@@ -13,7 +13,7 @@ public enum AudioInputState: Sendable, Equatable {
     case failed(String)
 }
 
-/// Captures one channel of the system input device into a ring buffer.
+/// Captures one channel of the chosen or the system input device into a ring buffer.
 /// The input is never connected to the output, so there is no feedback path.
 @MainActor
 public final class AudioInput {
@@ -24,8 +24,15 @@ public final class AudioInput {
     }
     public var onStateChange: (@MainActor (AudioInputState) -> Void)?
 
+    /// What can be captured, kept up to date as devices come and go.
+    public private(set) var devices: [InputDevice] = []
+    public private(set) var defaultDevice: InputDevice?
+    public var onDevicesChange: (@MainActor () -> Void)?
+
     private var engine: AVAudioEngine?
     private var configurationObserver: Task<Void, Never>?
+    /// `nil` follows the system input.
+    private var requestedDevice: InputDevice?
     private var requestedChannel = 0
     #if os(macOS)
     /// The device being captured.
@@ -36,17 +43,30 @@ public final class AudioInput {
 
     public init() {
         #if os(macOS)
-        AudioDevices.observeDeviceList { [weak self] in
-            MainActor.assumeIsolated { _ = self?.reportDisconnection() }
+        AudioDevices.observeDevices { [weak self] in
+            MainActor.assumeIsolated {
+                self?.refreshDevices()
+                _ = self?.reportDisconnection()
+            }
         }
+        refreshDevices()
         #endif
     }
 
+    #if os(macOS)
+    private func refreshDevices() {
+        devices = AudioDevices.inputDevices()
+        defaultDevice = AudioDevices.defaultInputID().flatMap(AudioDevices.inputDevice)
+        onDevicesChange?()
+    }
+    #endif
+
     /// Asks for microphone permission if it is undetermined.
-    public func start(channel: Int) async {
+    public func start(device: InputDevice?, channel: Int) async {
         stop()
         session += 1
         let current = session
+        requestedDevice = device
         requestedChannel = channel
 
         let granted = switch AVAudioApplication.shared.recordPermission {
@@ -77,13 +97,32 @@ public final class AudioInput {
         // A fresh engine per session: an old one can keep reporting the previous device format.
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
+        #if os(macOS)
+        let deviceID: AudioObjectID?
+        if let requestedDevice {
+            guard let id = AudioDevices.id(forUID: requestedDevice.uid) else {
+                state = .deviceDisconnected(name: requestedDevice.name)
+                return
+            }
+            do {
+                try input.auAudioUnit.setDeviceID(id)
+            } catch {
+                state = .failed(error.localizedDescription)
+                return
+            }
+            deviceID = id
+        } else {
+            deviceID = AudioDevices.defaultInputID()
+        }
+        #endif
+        // The hardware side: the node's output format still describes the system input after another device is set.
+        let format = input.inputFormat(forBus: 0)
         let channelCount = Int(format.channelCount)
         guard format.sampleRate > 0,
               let channel = Self.channelIndex(requestedChannel, channelCount: channelCount)
         else {
             self.engine = engine
-            observeConfigurationChanges(of: engine)
+            observeConfigurationChanges(of: engine, format: format)
             state = .noInputDevice
             return
         }
@@ -100,7 +139,7 @@ public final class AudioInput {
         engine.attach(sink)
         engine.connect(input, to: sink, format: format)
         self.engine = engine
-        observeConfigurationChanges(of: engine)
+        observeConfigurationChanges(of: engine, format: format)
         do {
             engine.prepare()
             try engine.start()
@@ -110,7 +149,7 @@ public final class AudioInput {
             return
         }
         #if os(macOS)
-        device = AudioDevices.defaultInputID().map { ($0, AudioDevices.name(of: $0) ?? "Input device") }
+        device = deviceID.map { ($0, AudioDevices.name(of: $0) ?? "Input device") }
         let deviceName = device?.name ?? "Input device"
         #else
         let deviceName = "Input device"
@@ -155,13 +194,27 @@ public final class AudioInput {
         #endif
     }
 
-    private func observeConfigurationChanges(of engine: AVAudioEngine) {
+    /// Setting a device other than the system input posts a configuration change although capture carries on.
+    /// Restarting on it would post the next one, without end.
+    private func isUnaffected(_ engine: AVAudioEngine, format: AVAudioFormat) -> Bool {
+        #if os(macOS)
+        guard requestedDevice != nil, let device else { return false }
+        return engine.isRunning
+            && engine.inputNode.auAudioUnit.deviceID == device.id
+            && engine.inputNode.inputFormat(forBus: 0) == format
+        #else
+        return false
+        #endif
+    }
+
+    private func observeConfigurationChanges(of engine: AVAudioEngine, format: AVAudioFormat) {
         let changes = NotificationCenter.default
             .notifications(named: .AVAudioEngineConfigurationChange, object: engine)
             .map { _ in () }
         configurationObserver = Task { [weak self] in
             for await _ in changes {
                 guard !Task.isCancelled else { return }
+                if self?.isUnaffected(engine, format: format) == true { continue }
                 self?.restart()
                 return
             }

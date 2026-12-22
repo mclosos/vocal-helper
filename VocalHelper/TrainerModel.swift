@@ -33,8 +33,8 @@ final class TrainerModel {
 
     private(set) var audioState = AudioInputState.stopped
     private(set) var display = Display()
-    /// Channels of the current input device; kept while stopped so the picker stays usable.
-    private(set) var channelCount = 1
+    private(set) var inputDevices: [InputDevice] = []
+    private(set) var defaultInputDevice: InputDevice?
     private(set) var mode = TrainerMode.single
     /// The target of the single-note mode.
     private(set) var selectedMidi = 57
@@ -57,6 +57,11 @@ final class TrainerModel {
     var warning: String?
     var settings: TrainerSettings {
         didSet { settingsChanged(from: oldValue) }
+    }
+    /// Channels of the device that is or would be captured.
+    var channelCount: Int {
+        let chosen = settings.inputDevice.map { chosen in inputDevices.first { $0.uid == chosen.uid } ?? chosen }
+        return (chosen ?? defaultInputDevice)?.channelCount ?? 1
     }
     /// Set while the chosen channel does not exist on the device and the first one is used instead.
     var unavailableChannel: Int? {
@@ -104,6 +109,8 @@ final class TrainerModel {
         input.onStateChange = { [weak self] state in
             self?.audioStateChanged(to: state)
         }
+        input.onDevicesChange = { [weak self] in self?.devicesChanged() }
+        devicesChanged()
     }
 
     static func note(of step: Step) -> Int? {
@@ -278,7 +285,7 @@ final class TrainerModel {
     }
 
     func retryAudio() {
-        Task { await input.start(channel: settings.inputChannel) }
+        Task { await input.start(device: settings.inputDevice, channel: settings.inputChannel) }
     }
 
     // MARK: - Session
@@ -380,10 +387,11 @@ final class TrainerModel {
     }
 
     private func ensureInput() async {
-        // After a disconnection only the user may move to another device, with the button that says so.
-        if case .deviceDisconnected = audioState { return }
+        // When following the system input, only the user may move on after a disconnection, with the button
+        // that says so. A chosen device can be tried again: nothing else would be opened.
+        if case .deviceDisconnected = audioState, settings.inputDevice == nil { return }
         if !isRunning {
-            await input.start(channel: settings.inputChannel)
+            await input.start(device: settings.inputDevice, channel: settings.inputChannel)
         }
     }
 
@@ -523,13 +531,20 @@ final class TrainerModel {
         if settings.keyboardLowMidi != old.keyboardLowMidi || settings.keyboardHighMidi != old.keyboardHighMidi {
             selectTarget(settings.clampedToKeyboard(selectedMidi))
         }
-        // Also in error states, so that a later automatic restart uses the new channel.
-        if settings.inputChannel != old.inputChannel, audioState != .stopped {
+        // Also in error states, so that a later automatic restart uses the new choice.
+        let inputChanged = settings.inputDevice?.uid != old.inputDevice?.uid
+            || settings.inputChannel != old.inputChannel
+        if inputChanged, audioState != .stopped {
             retryAudio()
         }
     }
 
     // MARK: - Audio
+
+    private func devicesChanged() {
+        inputDevices = input.devices
+        defaultInputDevice = input.defaultDevice
+    }
 
     private func audioStateChanged(to state: AudioInputState) {
         audioState = state
@@ -538,8 +553,7 @@ final class TrainerModel {
         if phase == .listening {
             updateEngine { $0.stop() }
         }
-        guard case let .running(sampleRate, channelCount, _, _) = state else { return }
-        self.channelCount = channelCount
+        guard case let .running(sampleRate, _, _, _) = state else { return }
 
         let config = AnalysisConfig.forSampleRate(sampleRate, minHz: settings.gate.minHz)
         engine.frameDuration = Double(config.hopSize) / sampleRate

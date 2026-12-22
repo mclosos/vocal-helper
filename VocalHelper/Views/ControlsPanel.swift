@@ -78,6 +78,18 @@ struct ControlsPanel: View {
             }
 
             Section("Audio") {
+                Picker("Input device", selection: inputDevice) {
+                    Text(model.defaultInputDevice.map { "System default (\($0.name))" } ?? "System default")
+                        .tag(String?.none)
+                    ForEach(model.inputDevices) { device in
+                        Text(device.name).tag(Optional(device.uid))
+                    }
+                    // The choice stays listed while the device is away.
+                    if let chosen = model.settings.inputDevice,
+                       !model.inputDevices.contains(where: { $0.uid == chosen.uid }) {
+                        Text("\(chosen.name) (not connected)").tag(Optional(chosen.uid))
+                    }
+                }
                 Picker("Input channel", selection: $model.settings.inputChannel) {
                     // The selection stays listed even if the current device has fewer channels.
                     ForEach(0..<max(model.channelCount, model.settings.inputChannel + 1), id: \.self) { channel in
@@ -153,6 +165,17 @@ struct ControlsPanel: View {
         Binding(
             get: { model.settings.stepTimeout ?? 0 },
             set: { model.settings.stepTimeout = $0 > 0 ? $0 : nil }
+        )
+    }
+
+    private var inputDevice: Binding<String?> {
+        Binding(
+            get: { model.settings.inputDevice?.uid },
+            set: { uid in
+                // Picking the listed but absent device again keeps it.
+                guard uid != model.settings.inputDevice?.uid else { return }
+                model.settings.inputDevice = model.inputDevices.first { $0.uid == uid }
+            }
         )
     }
 

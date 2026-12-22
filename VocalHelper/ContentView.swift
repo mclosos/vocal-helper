@@ -7,7 +7,11 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            AudioStatusView(state: model.audioState, retry: model.retryAudio)
+            AudioStatusView(
+                state: model.audioState,
+                hasChosenDevice: model.settings.inputDevice != nil,
+                retry: model.retryAudio
+            )
             if let message = model.warning {
                 HStack {
                     Label(message, systemImage: "exclamationmark.triangle")
