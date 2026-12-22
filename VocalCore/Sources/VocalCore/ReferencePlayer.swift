@@ -4,8 +4,8 @@ import os
 /// Plays reference tones on its own output-only engine, unrelated to the microphone input.
 @MainActor
 public final class ReferencePlayer {
-    public private(set) var isPlaying = false
-    /// Why the last playback was silent; `nil` if it could be played.
+    private var isPlaying = false
+    /// Why the last playback was silent or cut off; `nil` if it could be heard in full.
     public private(set) var lastError: String?
 
     private var engine: AVAudioEngine?
@@ -14,11 +14,12 @@ public final class ReferencePlayer {
     /// Bumped by every `play`, `playSequence` and `stop`; a sequence ends once it is superseded.
     private var session = 0
     private var noteCount = 0
+    private let cutOffMessage = "The output device changed while the tone was playing"
     private let log = Logger(subsystem: "local.vocalhelper", category: "ReferencePlayer")
 
     public init() {}
 
-    /// Returns once the tone has been heard, or has been stopped or cancelled.
+    /// Returns once the tone has been heard, or has been stopped, cancelled or cut off; see `lastError`.
     public func play(midi: Int, a4: Double, volume: Float, duration: TimeInterval) async {
         let current = begin()
         await playNote(midi: midi, a4: a4, volume: volume, duration: duration)
@@ -37,7 +38,7 @@ public final class ReferencePlayer {
             if index > 0 {
                 try? await Task.sleep(for: .seconds(gap))
             }
-            guard current == session, !Task.isCancelled else { break }
+            guard current == session, !Task.isCancelled, lastError == nil else { break }
             await playNote(midi: midi, a4: a4, volume: volume, duration: noteDuration)
         }
         finish(current)
@@ -83,6 +84,7 @@ public final class ReferencePlayer {
         }
 
         player.volume = volume
+        let playing = session
         noteCount += 1
         let note = noteCount
         await withTaskCancellationHandler {
@@ -95,6 +97,10 @@ public final class ReferencePlayer {
                 // A later note must not be cut off by an old cancellation.
                 if note == self.noteCount { self.stop() }
             }
+        }
+        // A device change stops the engine, which ends the buffer early, possibly before the notification.
+        if playing == session, !Task.isCancelled, engine?.isRunning != true {
+            fail(cutOffMessage)
         }
     }
 
@@ -158,9 +164,12 @@ public final class ReferencePlayer {
             .map { _ in () }
         configurationObserver = Task { [weak self] in
             for await _ in changes {
-                guard !Task.isCancelled else { return }
-                self?.stop()
-                self?.discardEngine()
+                guard !Task.isCancelled, let self else { return }
+                if self.isPlaying {
+                    self.fail(self.cutOffMessage)
+                }
+                self.stop()
+                self.discardEngine()
                 return
             }
         }
