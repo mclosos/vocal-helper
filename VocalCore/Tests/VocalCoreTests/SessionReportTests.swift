@@ -55,6 +55,41 @@ struct SessionReportTests {
         #expect(result.allAttempts.medianSignedCents == 10)
     }
 
+    @Test func scalePracticeIsBrokenDownByTargetNote() throws {
+        let step = Step(rule: .scale(ScaleSet.presets[0]))
+        func frames(_ count: Int, target: Int, cents: Double, inSet: Bool = true) -> [ScoredFrame] {
+            Array(
+                repeating: ScoredFrame(
+                    frame: Synthetic.frame(cents: cents), targetMidi: target, cents: cents, counted: true,
+                    detectedInSet: inSet, detectedInRange: true
+                ),
+                count: count
+            )
+        }
+        let sung = frames(10, target: 55, cents: 5) + frames(30, target: 52, cents: 100, inSet: false)
+        let attempt = Attempt(
+            id: UUID(), stepID: step.id, frames: sung,
+            stats: StepStats.compute(sung, thresholds: Thresholds(), a4: 440, frameDuration: Synthetic.frameDuration),
+            end: .manual
+        )
+        let result = SessionReport(
+            steps: [step], attempts: [attempt], thresholds: Thresholds(), a4: 440,
+            frameDuration: Synthetic.frameDuration
+        )
+
+        let breakdown = try #require(result.scale)
+        #expect(breakdown.notes.map(\.midi) == [52, 55])
+        #expect(breakdown.notes.map(\.medianSignedCents) == [100, 5])
+        #expect(breakdown.notes.map(\.inToleranceRatio) == [0, 1])
+        #expect(breakdown.notes[0].duration == 30 * Synthetic.frameDuration)
+        #expect(breakdown.outOfSetRatio == 0.75)
+        #expect(breakdown.outOfRangeRatio == 0)
+    }
+
+    @Test func otherExercisesHaveNoScaleBreakdown() {
+        #expect(report(practice).scale == nil)
+    }
+
     @Test func emptySession() {
         let result = report([])
         #expect(result.steps.map(\.latest) == [nil, nil])

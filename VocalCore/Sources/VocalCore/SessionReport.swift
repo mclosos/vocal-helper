@@ -17,12 +17,35 @@ public struct AggregateStats: Sendable, Equatable {
     public var totalStableHit: TimeInterval
 }
 
+/// How one allowed note went during scale practice.
+public struct NoteReport: Sendable, Equatable, Identifiable {
+    /// The target note.
+    public var midi: Int
+    /// Time sung nearest to this note.
+    public var duration: TimeInterval
+    public var medianSignedCents: Double?
+    public var medianAbsCents: Double?
+    public var inToleranceRatio: Double?
+    public var id: Int { midi }
+}
+
+/// Scale practice over all attempts, broken down by target note.
+public struct ScaleBreakdown: Sendable, Equatable {
+    /// Only the notes that were sung to, lowest first.
+    public var notes: [NoteReport]
+    /// Shares of the graded voice time; `nil` without any.
+    public var outOfSetRatio: Double?
+    public var outOfRangeRatio: Double?
+}
+
 /// Statistics of a session. Everything is recomputed from the frames, so current thresholds apply.
 public struct SessionReport: Sendable, Equatable {
     public var steps: [StepReport]
     /// One attempt per step, the latest one.
     public var latestAttempts: AggregateStats
     public var allAttempts: AggregateStats
+    /// Only for scale practice.
+    public var scale: ScaleBreakdown?
 
     public init(
         steps: [Step],
@@ -60,5 +83,27 @@ public struct SessionReport: Sendable, Equatable {
         }
         latestAttempts = aggregate(self.steps.compactMap(\.latest))
         allAttempts = aggregate(attempts)
+
+        let isScale = steps.contains { if case .scale = $0.rule { true } else { false } }
+        guard isScale else { return }
+        let voiced = attempts.flatMap(\.frames).filter { $0.counted && $0.frame.isValid && $0.cents != nil }
+        let notes = Dictionary(grouping: voiced.filter { $0.targetMidi != nil }) { $0.targetMidi ?? 0 }
+        func share(_ isOutside: (ScoredFrame) -> Bool) -> Double? {
+            voiced.isEmpty ? nil : Double(voiced.count(where: isOutside)) / Double(voiced.count)
+        }
+        scale = ScaleBreakdown(
+            notes: notes.sorted { $0.key < $1.key }.map { midi, frames in
+                let note = stats(frames, a4: a4)
+                return NoteReport(
+                    midi: midi,
+                    duration: Double(note.validFrames) * frameDuration,
+                    medianSignedCents: note.medianSignedCents,
+                    medianAbsCents: note.medianAbsCents,
+                    inToleranceRatio: note.inToleranceRatio
+                )
+            },
+            outOfSetRatio: share { $0.detectedInSet == false },
+            outOfRangeRatio: share { $0.detectedInRange == false }
+        )
     }
 }

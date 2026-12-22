@@ -97,6 +97,32 @@ struct ReportView: View {
     private func content(_ report: SessionReport) -> some View {
         aggregates(report)
 
+        if let scale = report.scale {
+            breakdown(scale)
+        } else {
+            stepTable(report)
+        }
+    }
+
+    @ViewBuilder
+    private func breakdown(_ scale: ScaleBreakdown) -> some View {
+        Text("By target note, all attempts. Out of set: \(Self.percent(scale.outOfSetRatio)) of the time, "
+            + "out of range: \(Self.percent(scale.outOfRangeRatio)).")
+        Table(scale.notes) {
+            TableColumn("Note") { (note: NoteReport) in Text(PitchMath.noteName(midi: note.midi)) }
+            TableColumn("Time") { (note: NoteReport) in Text(Self.seconds(note.duration)) }
+            TableColumn("Signed") { (note: NoteReport) in
+                let accuracy = thresholds.classify(cents: note.medianSignedCents)
+                Text("\(Self.signed(note.medianSignedCents)) \(accuracy.symbol)")
+                    .foregroundStyle(accuracy.color)
+            }
+            TableColumn("Absolute") { (note: NoteReport) in Text(Self.absolute(note.medianAbsCents)) }
+            TableColumn("In tolerance") { (note: NoteReport) in Text(Self.percent(note.inToleranceRatio)) }
+        }
+        .monospacedDigit()
+    }
+
+    private func stepTable(_ report: SessionReport) -> some View {
         Table(of: Row.self) {
             Group {
                 TableColumn("Step") { (row: Row) in Text("\(row.index + 1)") }
@@ -164,7 +190,7 @@ struct ReportView: View {
             return Row(
                 id: step.step.id,
                 index: index,
-                target: target ?? "Scale practice",
+                target: target ?? "—",
                 detected: stats?.detectedMidi.map { PitchMath.noteName(midi: $0) } ?? "—",
                 signed: Self.signed(stats?.medianSignedCents),
                 absolute: Self.absolute(stats?.medianAbsCents),
