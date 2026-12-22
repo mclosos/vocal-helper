@@ -1,0 +1,33 @@
+name: VocalHelper
+options:
+  deploymentTarget:
+    macOS: "14.0"
+packages:
+  VocalCore:
+    path: VocalCore
+targets:
+  VocalHelper:
+    type: application
+    platform: macOS
+    sources: [VocalHelper]
+    dependencies:
+      - package: VocalCore
+    info:
+      path: VocalHelper/Info.plist
+      properties:
+        NSMicrophoneUsageDescription: Vocal Helper uses the microphone to measure the pitch of your singing.
+    entitlements:
+      path: VocalHelper/VocalHelper.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.device.audio-input: true
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        PRODUCT_BUNDLE_IDENTIFIER: local.vocalhelper
+        CODE_SIGN_IDENTITY: "-"
+schemes:
+  VocalHelper:
+    build:
+      targets:
+        VocalHelper: all

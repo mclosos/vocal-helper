@@ -34,7 +34,8 @@ Read the relevant section before working on a feature. Don't copy it into this f
 Update this section if the scaffold changes.
 
 - Smoke tests (≤30 s), after every change: `swift test --package-path VocalCore --skip VocalCoreSlowTests`
-- Full suite (≤5 min), before merging to `main`: `swift test --package-path VocalCore && xcodebuild -scheme VocalHelper -destination 'platform=macOS' build`
+- Full suite (≤5 min), before merging to `main`: `swift test --package-path VocalCore && xcodegen generate && xcodebuild -scheme VocalHelper -destination 'platform=macOS' build`
+- After adding or removing app files: `xcodegen generate`.
 - Agents can't hear the mic or see the UI. Check audio logic with synthetic signals in tests. Ask the user to check the real mic, latency and UI.
 
 ## Testing
