@@ -7,10 +7,16 @@ struct ControlsPanel: View {
     var body: some View {
         Form {
             Section("Exercise") {
-                LabeledContent("Mode", value: "Single note")
+                Picker("Mode", selection: mode) {
+                    ForEach(TrainerMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
                 HStack {
                     Button("Play target") { model.playTarget() }
                         .keyboardShortcut(.space, modifiers: [])
+                        .disabled(model.targetMidi == nil)
                     Button("Repeat") { model.repeatStep() }
                         .keyboardShortcut("r", modifiers: [])
                 }
@@ -21,13 +27,26 @@ struct ControlsPanel: View {
                         .keyboardShortcut(.escape, modifiers: [])
                         .disabled(model.audioState == .stopped && model.phase == .idle)
                 }
-                LabeledContent("Target") {
-                    HStack(spacing: 4) {
-                        shiftButton("−8ve", semitones: -12, key: .downArrow)
-                        shiftButton("−1", semitones: -1, key: .leftArrow)
-                        shiftButton("+1", semitones: 1, key: .rightArrow)
-                        shiftButton("+8ve", semitones: 12, key: .upArrow)
+                switch model.mode {
+                case .single:
+                    LabeledContent("Target") {
+                        HStack(spacing: 4) {
+                            shiftButton("−8ve", semitones: -12, key: .downArrow)
+                            shiftButton("−1", semitones: -1, key: .leftArrow)
+                            shiftButton("+1", semitones: 1, key: .rightArrow)
+                            shiftButton("+8ve", semitones: 12, key: .upArrow)
+                        }
                     }
+                case .sequence:
+                    LabeledContent("Step") {
+                        HStack(spacing: 4) {
+                            Button("Previous") { model.previousStep() }
+                                .keyboardShortcut(.leftArrow, modifiers: [])
+                            Button("Next") { model.nextStep() }
+                                .keyboardShortcut(.rightArrow, modifiers: [])
+                        }
+                    }
+                    Toggle("Advance after a hit", isOn: $model.settings.autoAdvance)
                 }
             }
 
@@ -71,6 +90,10 @@ struct ControlsPanel: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var mode: Binding<TrainerMode> {
+        Binding(get: { model.mode }, set: { model.setMode($0) })
     }
 
     private func shiftButton(_ title: String, semitones: Int, key: KeyEquivalent) -> some View {

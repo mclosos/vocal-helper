@@ -11,19 +11,23 @@ struct ContentView: View {
             PianoView(
                 lowMidi: model.settings.keyboardLowMidi,
                 highMidi: model.settings.keyboardHighMidi,
-                targets: [model.selectedMidi],
+                targets: targets,
                 detectedMidi: model.display.detectedMidi,
                 resultByMidi: resultByMidi,
-                onTap: model.select
+                onTap: model.tapKey
             )
             .frame(height: 140)
+
+            if model.mode == .sequence {
+                SequenceStripView(model: model)
+            }
 
             HStack(alignment: .top, spacing: 16) {
                 VStack(spacing: 16) {
                     Text(hint)
                         .font(.headline)
                     tuner
-                    if let attempt = model.lastAttempt {
+                    if let attempt = model.attempts.last {
                         AttemptSummary(attempt: attempt, thresholds: model.settings.thresholds)
                     }
                     Text(status)
@@ -36,7 +40,7 @@ struct ContentView: View {
             }
         }
         .padding(16)
-        .frame(minWidth: 860, minHeight: 620)
+        .frame(minWidth: 860, minHeight: 720)
     }
 
     private var tuner: some View {
@@ -44,7 +48,7 @@ struct ContentView: View {
             cents: model.display.cents,
             accuracy: model.settings.thresholds.classify(cents: model.display.cents),
             detectedNote: model.display.noteName,
-            targetNote: PitchMath.noteName(midi: model.selectedMidi),
+            targetNote: model.targetMidi.map { PitchMath.noteName(midi: $0) },
             hz: model.display.hz,
             level: model.display.level,
             isClipped: model.display.isClipped,
@@ -52,9 +56,23 @@ struct ContentView: View {
         )
     }
 
+    private var targets: Set<Int> {
+        switch model.mode {
+        case .single: [model.selectedMidi]
+        case .sequence: Set(model.sequence.notes)
+        }
+    }
+
+    /// The latest attempt at each note.
     private var resultByMidi: [Int: Accuracy] {
-        guard let attempt = model.lastAttempt else { return [:] }
-        return [model.selectedMidi: model.settings.thresholds.classify(cents: attempt.stats.medianSignedCents)]
+        var results: [Int: Accuracy] = [:]
+        for attempt in model.attempts {
+            guard let step = model.steps.first(where: { $0.id == attempt.stepID }),
+                  let midi = TrainerModel.note(of: step)
+            else { continue }
+            results[midi] = model.settings.thresholds.classify(cents: attempt.stats.medianSignedCents)
+        }
+        return results
     }
 
     private var hint: String {

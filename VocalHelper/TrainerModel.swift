@@ -2,8 +2,15 @@ import Foundation
 import Observation
 import VocalCore
 
-enum TrainerMode {
-    case single
+enum TrainerMode: String, CaseIterable {
+    case single, sequence
+
+    var title: String {
+        switch self {
+        case .single: "Single note"
+        case .sequence: "Sequence"
+        }
+    }
 }
 
 /// Wires audio input, analysis, the reference player and the exercise together. Views read only this.
@@ -26,10 +33,14 @@ final class TrainerModel {
     /// Channels of the current input device; kept while stopped so the picker stays usable.
     private(set) var channelCount = 1
     private(set) var mode = TrainerMode.single
+    /// The target of the single-note mode.
     private(set) var selectedMidi = 57
+    private(set) var sequence = NoteSequence.presets[0]
     private(set) var phase = ExercisePhase.idle
-    /// The last attempt at the current target.
-    private(set) var lastAttempt: Attempt?
+    private(set) var steps: [Step] = []
+    private(set) var currentIndex = 0
+    /// Attempts at the current exercise, in order.
+    private(set) var attempts: [Attempt] = []
 
     var settings: TrainerSettings {
         didSet { settingsChanged(from: oldValue) }
@@ -40,13 +51,23 @@ final class TrainerModel {
         return settings.inputChannel
     }
 
+    var targetMidi: Int? {
+        switch mode {
+        case .single: selectedMidi
+        case .sequence: steps.indices.contains(currentIndex) ? Self.note(of: steps[currentIndex]) : nil
+        }
+    }
+
+    /// The sequence must not change under a live attempt.
+    var canEditSequence: Bool { phase != .listening }
+
     private let store = SettingsStore()
     private let input = AudioInput()
     private let referencePlayer = ReferencePlayer()
     private var analyzer: PitchAnalyzer?
     private var frameTask: Task<Void, Never>?
     private var playbackTask: Task<Void, Never>?
-    /// Changes on every frame, so views observe `phase` and `lastAttempt` instead.
+    /// Changes on every frame, so views observe the properties copied out of it instead.
     @ObservationIgnored private var engine: ExerciseEngine
     private var smoother = MedianSmoother()
     private var clippedSinceLastPublish = false
@@ -57,19 +78,40 @@ final class TrainerModel {
     init() {
         let settings = store.load()
         self.settings = settings
-        engine = Self.makeEngine(midi: 57, settings: settings, frameDuration: 512.0 / 48000)
-        selectTarget(settings.clampedToKeyboard(selectedMidi))
+        engine = ExerciseEngine(steps: [], settings: settings, frameDuration: 512.0 / 48000)
+        selectedMidi = settings.clampedToKeyboard(selectedMidi)
+        rebuildEngine()
         input.onStateChange = { [weak self] state in
             self?.audioStateChanged(to: state)
         }
     }
 
+    static func note(of step: Step) -> Int? {
+        switch step.rule {
+        case let .note(midi): midi
+        }
+    }
+
     // MARK: - Actions
 
-    /// A key was clicked: make it the target and play it.
-    func select(_ midi: Int) {
-        selectTarget(midi)
-        playTarget()
+    func setMode(_ mode: TrainerMode) {
+        guard mode != self.mode else { return }
+        leaveExercise()
+        self.mode = mode
+        rebuildEngine()
+    }
+
+    /// A key was clicked.
+    func tapKey(_ midi: Int) {
+        switch mode {
+        case .single:
+            selectTarget(midi)
+            playTarget()
+        case .sequence:
+            guard canEditSequence else { return }
+            editSequence { $0.append(midi) }
+            preview(midi)
+        }
     }
 
     func shiftTarget(by semitones: Int) {
@@ -78,30 +120,37 @@ final class TrainerModel {
 
     /// Plays the target, then listens.
     func playTarget() {
-        cancelPlayback()
-        playbackTask = Task {
+        guard let midi = targetMidi else { return }
+        play { [self] in
             await ensureInput()
             guard !Task.isCancelled else { return }
             updateEngine { $0.referenceStarted() }
-            await referencePlayer.play(
-                midi: selectedMidi,
+            await playTone(midi)
+            guard !Task.isCancelled else { return }
+            endReference(listen: true)
+        }
+    }
+
+    /// Plays the whole sequence as an example; it is never graded.
+    func playSequence() {
+        let notes = sequence.notes
+        guard !notes.isEmpty else { return }
+        play { [self] in
+            updateEngine { $0.referenceStarted() }
+            await referencePlayer.playSequence(
+                notes,
                 a4: settings.a4,
                 volume: settings.referenceVolume,
-                duration: settings.referenceDuration
+                noteDuration: settings.referenceDuration
             )
             guard !Task.isCancelled else { return }
-            if isRunning {
-                updateEngine { $0.referenceEnded() }
-            } else {
-                updateEngine { $0.stop() }
-            }
+            endReference(listen: true)
         }
     }
 
     /// Listens without playing the reference.
     func startListening() {
-        cancelPlayback()
-        playbackTask = Task {
+        play { [self] in
             await ensureInput()
             guard !Task.isCancelled, isRunning else { return }
             updateEngine { $0.startListening() }
@@ -121,11 +170,45 @@ final class TrainerModel {
         startListening()
     }
 
+    func selectStep(_ index: Int) {
+        cancelPlayback()
+        updateEngine { $0.select(index: index) }
+    }
+
+    func previousStep() {
+        selectStep(currentIndex - 1)
+    }
+
+    func nextStep() {
+        selectStep(currentIndex + 1)
+    }
+
+    func removeNote(at index: Int) {
+        guard canEditSequence else { return }
+        editSequence { $0.remove(at: index) }
+    }
+
+    func moveNote(from source: Int, to target: Int) {
+        guard canEditSequence, source != target else { return }
+        // Dropping on a later card places the note after it.
+        editSequence { $0.move(from: [source], to: source < target ? target + 1 : target) }
+    }
+
+    func load(_ sequence: NoteSequence) {
+        leaveExercise()
+        self.sequence = sequence
+        rebuildEngine()
+    }
+
+    func newSequence() {
+        load(NoteSequence(name: "New sequence"))
+    }
+
     func retryAudio() {
         Task { await input.start(channel: settings.inputChannel) }
     }
 
-    // MARK: - State
+    // MARK: - Exercise
 
     private var isRunning: Bool {
         if case .running = audioState { true } else { false }
@@ -137,32 +220,75 @@ final class TrainerModel {
         }
     }
 
+    /// Replaces whatever the previous action was still doing.
+    private func play(_ action: @escaping @MainActor () async -> Void) {
+        cancelPlayback()
+        playbackTask = Task { await action() }
+    }
+
     private func cancelPlayback() {
         playbackTask?.cancel()
         playbackTask = nil
         referencePlayer.stop()
     }
 
-    private static func makeEngine(
-        midi: Int,
-        settings: TrainerSettings,
-        frameDuration: TimeInterval
-    ) -> ExerciseEngine {
-        ExerciseEngine(
-            steps: [Step(rule: .note(midi: midi))],
-            settings: settings,
-            frameDuration: frameDuration
+    private func playTone(_ midi: Int) async {
+        await referencePlayer.play(
+            midi: midi,
+            a4: settings.a4,
+            volume: settings.referenceVolume,
+            duration: settings.referenceDuration
         )
+    }
+
+    /// Plays a note without starting an attempt.
+    private func preview(_ midi: Int) {
+        play { [self] in
+            updateEngine { $0.referenceStarted() }
+            await playTone(midi)
+            guard !Task.isCancelled else { return }
+            endReference(listen: false)
+        }
+    }
+
+    private func endReference(listen: Bool) {
+        if listen, isRunning {
+            updateEngine { $0.referenceEnded() }
+        } else {
+            updateEngine { $0.stop() }
+        }
+    }
+
+    /// Records a live attempt before the exercise is replaced.
+    private func leaveExercise() {
+        cancelPlayback()
+        updateEngine { $0.repeatCurrent() }
     }
 
     private func selectTarget(_ midi: Int) {
         guard midi != selectedMidi else { return }
         // A reference that is still playing belongs to the old target.
-        cancelPlayback()
+        leaveExercise()
         selectedMidi = midi
-        updateEngine {
-            $0 = Self.makeEngine(midi: midi, settings: settings, frameDuration: $0.frameDuration)
+        rebuildEngine()
+    }
+
+    private func editSequence(_ edit: (inout NoteSequence) -> Void) {
+        leaveExercise()
+        edit(&sequence)
+        rebuildEngine()
+    }
+
+    private func rebuildEngine() {
+        let newSteps = switch mode {
+        case .single: [Step(rule: .note(midi: selectedMidi))]
+        case .sequence: sequence.makeSteps()
         }
+        engine = ExerciseEngine(steps: newSteps, settings: settings, frameDuration: engine.frameDuration)
+        steps = newSteps
+        currentIndex = 0
+        phase = .idle
+        attempts = []
         display.cents = nil
     }
 
@@ -171,8 +297,11 @@ final class TrainerModel {
         if phase != engine.phase {
             phase = engine.phase
         }
-        if lastAttempt?.id != engine.attempts.last?.id {
-            lastAttempt = engine.attempts.last
+        if currentIndex != engine.currentIndex {
+            currentIndex = engine.currentIndex
+        }
+        if attempts.count != engine.attempts.count {
+            attempts = engine.attempts
         }
     }
 
@@ -241,8 +370,10 @@ final class TrainerModel {
             let midi = PitchMath.nearestMidi(toHz: hz, a4: settings.a4)
             display.detectedMidi = midi
             display.noteName = PitchMath.noteName(midi: midi)
-            let target = PitchMath.hz(fromMidi: Double(selectedMidi), a4: settings.a4)
-            display.cents = PitchMath.cents(hz, relativeTo: target)
+            if let targetMidi {
+                let target = PitchMath.hz(fromMidi: Double(targetMidi), a4: settings.a4)
+                display.cents = PitchMath.cents(hz, relativeTo: target)
+            }
         }
         self.display = display
     }
