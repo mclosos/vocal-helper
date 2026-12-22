@@ -1,10 +1,9 @@
 # Vocal Helper
 
 Local vocal pitch trainer: the user picks target notes, hears them, sings, and sees the deviation in cents in real time.
-macOS first (Swift, SwiftUI, macOS 14+). iOS may come later. No servers, accounts or ML.
+macOS first (Swift, SwiftUI, macOS 26+). iOS may come later. No servers, accounts or ML.
 
-**Spec:** `vocal-helper-spec.md` is the source of truth for requirements, scoring rules and acceptance criteria.
-Read the relevant section before working on a feature. Don't copy it into this file.
+`README.md` describes the behavior; the tests hold the scoring rules and accuracy limits.
 
 ## Principles
 
@@ -12,7 +11,7 @@ Read the relevant section before working on a feature. Don't copy it into this f
 - Reuse before you write. Check Apple frameworks first (AVFAudio, Accelerate/vDSP, Swift Charts, SwiftData), then maintained SPM packages (e.g. AudioKit / SoundpipeAudioKit `PitchTap`), and only then write your own code.
 - New dependency: it must support SPM, macOS and iOS, and be actively maintained. Propose it in one line with the reason before adding it.
 - Maintainability over cleverness: obvious names, small files, no optimization outside the audio hot path.
-- Stay inside MVP scope (spec §7–9). Don't build post-MVP features unless asked.
+- Stay inside the scope described in `README.md`. Don't build new features unless asked.
 
 ## Structure
 
@@ -25,7 +24,7 @@ Read the relevant section before working on a feature. Don't copy it into this f
 - IMPORTANT: inside the audio callback, never allocate, lock, log, or touch the UI. Copy the samples out and analyze them somewhere else.
 - Never hardcode the sample rate. Read it from the actual format. When the format or device changes, restart the engine.
 - Never route the microphone to the output (feedback risk).
-- Use one explicitly chosen input channel. Never average all channels (the Scarlett has loopback channels).
+- Use one explicitly chosen input channel. Never average all channels (some interfaces have loopback channels).
 - In M1/M2, measure cents against the exact target, octave included: B3 sung for A3 is +200, not 0.
 - Silence, noise or low confidence means "no signal". Never score it as a hit or a miss.
 
@@ -40,7 +39,7 @@ Update this section if the scaffold changes.
 
 ## Testing
 
-- Test pure logic only: pitch math, scale mapping, thresholds, exercise state transitions, and detector accuracy on synthetic tones (spec §8).
+- Test pure logic only: pitch math, scale mapping, thresholds, exercise state transitions, and detector accuracy on synthetic tones.
 - Don't test SwiftUI views, Apple APIs or trivial code. No mocking frameworks.
 - Use Swift Testing (`import Testing`). Prefer table-driven `@Test(arguments:)` over many near-identical tests.
 - Fast tests go in `VocalCoreTests`. Slow tests (detector accuracy sweeps, long runs) go in `VocalCoreSlowTests`. If the smoke run takes longer than 30 s, move the slow tests out.
@@ -57,15 +56,15 @@ Update this section if the scaffold changes.
 - After merging to `main`, clean up: remove the worktree (`git worktree remove`), delete the branch, and delete temporary files and build artifacts outside `.gitignore`.
 - Keep changes small and focused, one concern per commit. Write short commit messages in English.
 - Before calling work done, the smoke tests must pass, plus the full suite before a merge. Don't claim it works with a real mic until the user confirms it.
-- Talk to the user in Russian. Code, comments and commits are in English.
+- Reply in the language the user writes in. Code, comments, docs and commits are in English.
 
 ## When to ask the user
 
-- A request contradicts this file, the spec or existing behavior: say what conflicts and ask permission before overriding. Don't silently follow either side.
+- A request contradicts this file, `README.md` or existing behavior: say what conflicts and ask permission before overriding. Don't silently follow either side.
 - Requirements are vague or ambiguous: ask clarifying questions before writing code.
 
 ## Documentation
 
-- Don't keep dev-history docs: no plans, progress notes, ADRs, changelogs or task write-ups in the repo. Delete working notes before merging.
-- Code and its tests are the documentation for developers. User-facing docs live only in `docs/user-guide.md`. Update it when visible behavior changes.
+- Don't keep dev-history docs: no specs, plans, progress notes, ADRs, changelogs or task write-ups in the repo. Delete working notes before merging.
+- Code and its tests are the documentation for developers. User-facing docs live only in `README.md`, with images in `docs/images/`. Update it when visible behavior changes.
 - If you find a non-obvious convention, propose adding one line here. Keep this file short.

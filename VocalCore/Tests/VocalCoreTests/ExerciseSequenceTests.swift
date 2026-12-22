@@ -25,7 +25,7 @@ struct ExerciseSequenceTests {
         }
     }
 
-    /// Spec §8: repeated notes are separate steps and none is skipped.
+    /// Repeated notes are separate steps and none is skipped.
     @Test func chorusAnchors() {
         var singer = Singer()
         singer.engine.startListening()

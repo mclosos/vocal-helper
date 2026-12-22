@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import VocalCore
 
-/// Spec §8: ten minutes without losing samples or keeping them.
+/// Ten minutes without losing samples or keeping them.
 struct LongRunTests {
     @Test func tenMinutesThroughTheRing() {
         let sampleRate = 48000.0

@@ -1,7 +1,7 @@
 import Testing
 @testable import VocalCore
 
-/// Spec §8: median error of at most 5 cents on clean stable tones across the working range.
+/// Median error of at most 5 cents on clean stable tones across the working range.
 struct DetectorAccuracyTests {
     private static let sampleRates = [44100.0, 48000.0]
 

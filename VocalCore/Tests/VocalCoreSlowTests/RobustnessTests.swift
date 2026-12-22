@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import VocalCore
 
-/// Spec §8: nothing may lead to a false confident success. The whole chain runs on synthetic
+/// Nothing may lead to a false confident success. The whole chain runs on synthetic
 /// samples: analyzer, gate and engine.
 struct RobustnessTests {
     static let sampleRates = [44100.0, 48000.0]
