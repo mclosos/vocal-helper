@@ -92,8 +92,8 @@ struct ExerciseSequenceTests {
         singer.sing(59, for: 0.8)
 
         let step = singer.engine.steps[1].id
-        #expect(singer.engine.attempts(for: step).map(\.end) == [.manual, .success])
-        #expect(try #require(singer.engine.latestAttempt(for: step)).end == .success)
+        #expect(singer.engine.attempts.attempts(for: step).map(\.end) == [.manual, .success])
+        #expect(try #require(singer.engine.attempts.latest(for: step)).end == .success)
     }
 
     @Test func movingWhileListeningRecordsTheAttempt() {

@@ -198,18 +198,22 @@ final class TrainerModel {
     }
 
     func selectStep(_ index: Int) {
-        // An arrow key past either end must not cut off the reference that is playing.
-        guard steps.indices.contains(index) else { return }
-        cancelPlayback()
-        updateEngine { $0.select(index: index) }
+        move(to: index) { $0.select(index: index) }
     }
 
     func previousStep() {
-        selectStep(currentIndex - 1)
+        move(to: currentIndex - 1) { $0.previous() }
     }
 
     func nextStep() {
-        selectStep(currentIndex + 1)
+        move(to: currentIndex + 1) { $0.next() }
+    }
+
+    private func move(to index: Int, _ change: (inout ExerciseEngine) -> Void) {
+        // An arrow key past either end must not cut off the reference that is playing.
+        guard steps.indices.contains(index) else { return }
+        cancelPlayback()
+        updateEngine(change)
     }
 
     func removeNote(at index: Int) {
@@ -231,6 +235,16 @@ final class TrainerModel {
 
     func newSequence() {
         load(NoteSequence.untitled(besides: userSequences ?? []))
+    }
+
+    /// The steps stay the same, so the results and the session are kept.
+    func renameSequence(to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canEditSequence, !name.isEmpty, name != sequence.name else { return }
+        var renamed = sequence.detachedFromPreset()
+        renamed.name = name
+        sequence = renamed
+        library.keep(renamed)
     }
 
     func deleteSequence(_ id: NoteSequence.ID) {

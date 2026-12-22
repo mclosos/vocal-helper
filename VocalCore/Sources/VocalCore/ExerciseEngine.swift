@@ -28,6 +28,17 @@ public struct Attempt: Sendable, Equatable, Codable, Identifiable {
     public var frameDuration: TimeInterval?
 }
 
+public extension Sequence where Element == Attempt {
+    /// All attempts at a step, in order.
+    func attempts(for stepID: Step.ID) -> [Attempt] {
+        filter { $0.stepID == stepID }
+    }
+
+    func latest(for stepID: Step.ID) -> Attempt? {
+        attempts(for: stepID).last
+    }
+}
+
 public enum ExercisePhase: Sendable, Equatable {
     case idle, playingReference, listening, finished
 }
@@ -73,14 +84,6 @@ public struct ExerciseEngine: Sendable {
 
     public var currentStep: Step? {
         steps.indices.contains(currentIndex) ? steps[currentIndex] : nil
-    }
-
-    public func attempts(for stepID: Step.ID) -> [Attempt] {
-        attempts.filter { $0.stepID == stepID }
-    }
-
-    public func latestAttempt(for stepID: Step.ID) -> Attempt? {
-        attempts.last { $0.stepID == stepID }
     }
 
     public mutating func referenceStarted() {

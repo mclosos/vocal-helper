@@ -4,6 +4,8 @@ import VocalCore
 /// The steps of the sequence with the latest result of each.
 struct SequenceStripView: View {
     var model: TrainerModel
+    @State private var isRenaming = false
+    @State private var newName = ""
 
     private static let dragPrefix = "step:"
 
@@ -30,6 +32,10 @@ struct SequenceStripView: View {
                     }
                 }
                 .fixedSize()
+                Button("Rename…") {
+                    newName = model.sequence.name
+                    isRenaming = true
+                }
                 Button("New sequence") { model.newSequence() }
                 Button("Play sequence") { model.playSequence() }
                     .disabled(model.sequence.notes.isEmpty)
@@ -52,10 +58,16 @@ struct SequenceStripView: View {
                 .frame(minHeight: 68)
             }
         }
+        // An alert, so that typing a name does not trigger the single-key shortcuts.
+        .alert("Rename sequence", isPresented: $isRenaming) {
+            TextField("Name", text: $newName)
+            Button("Rename") { model.renameSequence(to: newName) }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     private func card(index: Int, step: Step) -> some View {
-        let attempt = model.attempts.last { $0.stepID == step.id }
+        let attempt = model.attempts.latest(for: step.id)
         let cents = attempt?.stats.medianSignedCents
         let accuracy = model.settings.thresholds.classify(cents: cents)
         let isCurrent = index == model.currentIndex

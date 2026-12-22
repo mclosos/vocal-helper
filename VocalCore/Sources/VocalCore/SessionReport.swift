@@ -93,7 +93,7 @@ public struct SessionReport: Sendable, Equatable {
         }
 
         self.steps = steps.map { step in
-            let own = attempts.filter { $0.stepID == step.id }
+            let own = attempts.attempts(for: step.id)
             return StepReport(
                 step: step,
                 latest: own.last,
