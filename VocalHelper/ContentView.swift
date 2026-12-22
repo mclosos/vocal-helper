@@ -58,9 +58,9 @@ struct ContentView: View {
         }
         .padding(16)
         .frame(minWidth: 860, minHeight: 720)
-        .onDisappear { model.flushSession() }
+        .onDisappear { model.shutDown() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-            model.flushSession()
+            model.shutDown()
         }
         .sheet(item: $model.report) { session in
             ReportView(

@@ -291,10 +291,11 @@ final class TrainerModel {
 
     // MARK: - Session
 
-    /// Saves a session that is still open, when the window or the app is closing.
-    func flushSession() {
+    /// The window or the app is closing: keep the open session and turn the microphone off.
+    func shutDown() {
         abandonAttempt()
         closeSession()
+        input.stop()
         rebuildEngine()
     }
 
