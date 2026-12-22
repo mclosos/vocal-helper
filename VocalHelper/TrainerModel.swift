@@ -237,10 +237,11 @@ final class TrainerModel {
         load(NoteSequence.untitled(besides: userSequences ?? []))
     }
 
-    /// The steps stay the same, so the results and the session are kept.
+    /// The steps stay the same, so the results and the session are kept. Allowed while listening:
+    /// that can begin while the new name is being typed.
     func renameSequence(to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canEditSequence, !name.isEmpty, name != sequence.name else { return }
+        guard !name.isEmpty, name != sequence.name else { return }
         var renamed = sequence.detachedFromPreset()
         renamed.name = name
         sequence = renamed
