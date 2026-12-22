@@ -1,6 +1,6 @@
 # Vocal Helper
 
-> **Disclaimer: this is vibe code**, written by AI agents. Use at your own risk.
+> **Disclaimer**: I made this app with AI agents. I hope it will be helpful for anyone who wants to learn how to sing.
 
 A vocal pitch trainer for macOS. Pick a note, hear it, sing it, and see how many cents off you are in real
 time. Everything stays on your Mac.
