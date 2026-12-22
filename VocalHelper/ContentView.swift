@@ -131,6 +131,7 @@ struct ContentView: View {
         case .stopped: "Microphone off"
         case .permissionDenied: "Microphone access denied"
         case .noInputDevice: "No input device"
+        case .deviceDisconnected: "Input device disconnected"
         case let .running(sampleRate, _, channel):
             "Listening: input \(channel + 1), \(Int(sampleRate)) Hz"
         case let .failed(message): "Audio error: \(message)"

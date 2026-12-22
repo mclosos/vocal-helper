@@ -1,9 +1,14 @@
 import AVFAudio
+#if os(macOS)
+import CoreAudio
+#endif
 
 public enum AudioInputState: Sendable, Equatable {
     case stopped
     case permissionDenied
     case noInputDevice
+    /// The device in use went away. Capture does not move to another one until asked to.
+    case deviceDisconnected(name: String)
     case running(sampleRate: Double, channelCount: Int, channel: Int)
     case failed(String)
 }
@@ -22,10 +27,20 @@ public final class AudioInput {
     private var engine: AVAudioEngine?
     private var configurationObserver: Task<Void, Never>?
     private var requestedChannel = 0
+    #if os(macOS)
+    /// The device being captured.
+    private var device: (id: AudioObjectID, name: String)?
+    #endif
     /// Bumped by `start` and `stop`, so that a permission prompt answered late does not start a stale session.
     private var session = 0
 
-    public init() {}
+    public init() {
+        #if os(macOS)
+        AudioDevices.observeDeviceList { [weak self] in
+            MainActor.assumeIsolated { _ = self?.reportDisconnection() }
+        }
+        #endif
+    }
 
     /// Asks for microphone permission if it is undetermined.
     public func start(channel: Int) async {
@@ -50,6 +65,9 @@ public final class AudioInput {
     public func stop() {
         session += 1
         close()
+        #if os(macOS)
+        device = nil
+        #endif
         if state != .stopped {
             state = .stopped
         }
@@ -91,6 +109,9 @@ public final class AudioInput {
             state = .failed(error.localizedDescription)
             return
         }
+        #if os(macOS)
+        device = AudioDevices.defaultInputID().map { ($0, AudioDevices.name(of: $0) ?? "Input device") }
+        #endif
         state = .running(sampleRate: format.sampleRate, channelCount: channelCount, channel: channel)
     }
 
@@ -106,7 +127,27 @@ public final class AudioInput {
         close()
         // Reported first, so that the consumer stops reading before the ring is reset.
         state = .stopped
-        open()
+        let current = session
+        Task {
+            // The device list can lag behind the engine; opening at once could move to another device unnoticed.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard current == session, !reportDisconnection() else { return }
+            open()
+        }
+    }
+
+    /// Stops capturing and says so if the device in use is gone.
+    private func reportDisconnection() -> Bool {
+        #if os(macOS)
+        guard let device, !AudioDevices.allIDs().contains(device.id) else { return false }
+        session += 1
+        close()
+        self.device = nil
+        state = .deviceDisconnected(name: device.name)
+        return true
+        #else
+        return false
+        #endif
     }
 
     private func observeConfigurationChanges(of engine: AVAudioEngine) {

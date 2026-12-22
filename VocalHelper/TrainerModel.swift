@@ -420,6 +420,8 @@ final class TrainerModel {
     }
 
     private func ensureInput() async {
+        // After a disconnection only the user may move to another device, with the button that says so.
+        if case .deviceDisconnected = audioState { return }
         if !isRunning {
             await input.start(channel: settings.inputChannel)
         }

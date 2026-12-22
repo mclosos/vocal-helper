@@ -22,6 +22,13 @@ struct AudioStatusView: View {
             banner("No input device. Connect your microphone or audio interface") {
                 Button("Retry", action: retry)
             }
+        case let .deviceDisconnected(name):
+            banner(
+                "\(name) was disconnected. Reconnect it and select it in System Settings → Sound → Input, "
+                    + "or carry on with the current input."
+            ) {
+                Button("Use current input", action: retry)
+            }
         case let .failed(message):
             banner("Audio error: \(message)") {
                 Button("Retry", action: retry)
