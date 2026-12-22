@@ -11,7 +11,7 @@ public enum CSVExporter {
         for attempt in record.attempts {
             for scored in attempt.frames {
                 let targetHz = scored.targetMidi.map {
-                    PitchMath.hz(fromMidi: Double($0), a4: record.settings.a4)
+                    PitchMath.hz(fromMidi: Double($0), a4: attempt.a4 ?? record.settings.a4)
                 }
                 lines.append([
                     number(scored.frame.timestamp),

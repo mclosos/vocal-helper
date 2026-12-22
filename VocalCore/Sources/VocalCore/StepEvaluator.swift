@@ -44,7 +44,7 @@ public struct EvaluatorConfig: Sendable, Equatable, Codable {
 public struct StepEvaluator: Sendable {
     private let rule: TargetRule
     private let thresholds: Thresholds
-    private let a4: Double
+    let a4: Double
     private let config: EvaluatorConfig
     /// While set, nothing is counted until the evaluator has heard a pause.
     private var awaitsPause: Bool

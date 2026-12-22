@@ -2,6 +2,13 @@ import Testing
 @testable import VocalCore
 
 struct CSVExporterTests {
+    @Test func theTargetFrequencyFollowsTheTuningOfTheAttempt() {
+        var record = Synthetic.record(cents: [0])
+        record.attempts[0].a4 = 432
+        #expect(CSVExporter.csv(record).contains(",57,216.000000,"))
+        #expect(record.tunings == [432])
+    }
+
     @Test func oneRowPerFrame() {
         var record = Synthetic.record(cents: [])
         let valid = PitchFrame(

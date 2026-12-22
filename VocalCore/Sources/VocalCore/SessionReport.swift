@@ -31,12 +31,13 @@ public struct SessionReport: Sendable, Equatable {
         a4: Double,
         frameDuration: TimeInterval
     ) {
-        func stats(_ frames: [ScoredFrame]) -> StepStats {
+        func stats(_ frames: [ScoredFrame], a4: Double) -> StepStats {
             StepStats.compute(frames, thresholds: thresholds, a4: a4, frameDuration: frameDuration)
         }
         // Medians and ratios are taken over the pooled frames, not averaged over attempts.
         func aggregate(_ attempts: [Attempt]) -> AggregateStats {
-            let pooled = stats(attempts.flatMap(\.frames))
+            // The tuning only names the detected note, which an aggregate does not have.
+            let pooled = stats(attempts.flatMap(\.frames), a4: a4)
             return AggregateStats(
                 attemptCount: attempts.count,
                 medianSignedCents: pooled.medianSignedCents,
@@ -44,7 +45,7 @@ public struct SessionReport: Sendable, Equatable {
                 inToleranceRatio: pooled.inToleranceRatio,
                 validCoverage: pooled.validCoverage,
                 // A hit cannot continue from one attempt into the next.
-                totalStableHit: attempts.reduce(0) { $0 + stats($1.frames).longestStableHit }
+                totalStableHit: attempts.reduce(0) { $0 + stats($1.frames, a4: a4).longestStableHit }
             )
         }
 
@@ -53,7 +54,7 @@ public struct SessionReport: Sendable, Equatable {
             return StepReport(
                 step: step,
                 latest: own.last,
-                latestStats: own.last.map { stats($0.frames) },
+                latestStats: own.last.map { stats($0.frames, a4: $0.a4 ?? a4) },
                 attemptCount: own.count
             )
         }

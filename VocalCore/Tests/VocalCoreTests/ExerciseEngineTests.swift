@@ -74,6 +74,16 @@ struct ExerciseEngineTests {
         #expect(engine.attempts.count == 2)
     }
 
+    @Test func everyAttemptKeepsItsTuning() {
+        var engine = makeEngine()
+        engine.startListening()
+        engine.stop()
+        engine.settings.a4 = 432
+        engine.startListening()
+        engine.stop()
+        #expect(engine.attempts.map(\.a4) == [440, 432])
+    }
+
     /// Replaying the reference must not erase what was sung.
     @Test func replayingTheReferenceKeepsAHeardAttempt() {
         var engine = makeEngine()

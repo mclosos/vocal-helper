@@ -33,7 +33,7 @@ struct ReportView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Report: \(session.exerciseName)")
                 .font(.title2.bold())
-            Text("Green ≤ \(Int(thresholds.green)) ¢, red > \(Int(thresholds.red)) ¢, A4 = \(Int(session.settings.a4)) Hz")
+            Text("Green ≤ \(Int(thresholds.green)) ¢, red > \(Int(thresholds.red)) ¢, A4 = \(tunings) Hz")
                 .foregroundStyle(.secondary)
 
             if let report {
@@ -78,6 +78,10 @@ struct ReportView: View {
                 exportError = nil
             }
         }
+    }
+
+    private var tunings: String {
+        session.tunings.map { "\(Int($0))" }.joined(separator: ", ")
     }
 
     private func prepareExport() {

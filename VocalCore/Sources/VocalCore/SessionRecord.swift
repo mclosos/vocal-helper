@@ -37,6 +37,11 @@ public struct SessionRecord: Sendable, Equatable, Codable, Identifiable {
         self.attempts = attempts
     }
 
+    /// Every tuning used by the attempts, lowest first.
+    public var tunings: [Double] {
+        Set(attempts.map { $0.a4 ?? settings.a4 }).sorted()
+    }
+
     /// Graded with the given thresholds, which may differ from the stored ones.
     public func report(thresholds: Thresholds) -> SessionReport {
         SessionReport(

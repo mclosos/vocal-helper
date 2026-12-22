@@ -20,6 +20,9 @@ public struct Attempt: Sendable, Equatable, Codable, Identifiable {
     public var frames: [ScoredFrame]
     public var stats: StepStats
     public var end: AttemptEnd
+    /// The tuning the cents were measured with: it can change between attempts.
+    /// `nil` in sessions saved before it was recorded.
+    public var a4: Double?
 }
 
 public enum ExercisePhase: Sendable, Equatable {
@@ -192,7 +195,8 @@ public struct ExerciseEngine: Sendable {
             stepID: steps[currentIndex].id,
             frames: evaluator.frames,
             stats: evaluator.stats(),
-            end: end
+            end: end,
+            a4: evaluator.a4
         ))
         currentEvaluator = nil
     }
