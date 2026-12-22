@@ -119,6 +119,7 @@ struct ExerciseEngineTests {
         engine.startListening()
         engine.stop()
         #expect(engine.attempts.map(\.a4) == [440, 432])
+        #expect(engine.attempts.map(\.frameDuration) == [Synthetic.frameDuration, Synthetic.frameDuration])
     }
 
     /// Replaying the reference must not erase what was sung.

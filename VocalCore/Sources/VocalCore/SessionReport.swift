@@ -54,21 +54,41 @@ public struct SessionReport: Sendable, Equatable {
         a4: Double,
         frameDuration: TimeInterval
     ) {
-        func stats(_ frames: [ScoredFrame], a4: Double) -> StepStats {
-            StepStats.compute(frames, thresholds: thresholds, a4: a4, frameDuration: frameDuration)
+        // Every attempt is timed with its own frame duration: the sample rate can change during a session.
+        func duration(of attempt: Attempt) -> TimeInterval {
+            attempt.frameDuration ?? frameDuration
         }
-        // Medians and ratios are taken over the pooled frames, not averaged over attempts.
+        func stats(_ attempt: Attempt) -> StepStats {
+            StepStats.compute(
+                attempt.frames, thresholds: thresholds, a4: attempt.a4 ?? a4, frameDuration: duration(of: attempt)
+            )
+        }
+        // Medians are taken over the pooled frames, not averaged over attempts; ratios are shares of time.
         func aggregate(_ attempts: [Attempt]) -> AggregateStats {
-            // The tuning only names the detected note, which an aggregate does not have.
-            let pooled = stats(attempts.flatMap(\.frames), a4: a4)
+            // The tuning and frame duration passed here do not affect the medians.
+            let pooled = StepStats.compute(
+                attempts.flatMap(\.frames), thresholds: thresholds, a4: a4, frameDuration: frameDuration
+            )
+            var counted: TimeInterval = 0
+            var valid: TimeInterval = 0
+            var inTolerance: TimeInterval = 0
+            var stableHit: TimeInterval = 0
+            for attempt in attempts {
+                let own = stats(attempt)
+                let ownValid = Double(own.validFrames) * duration(of: attempt)
+                counted += Double(own.countedFrames) * duration(of: attempt)
+                valid += ownValid
+                inTolerance += (own.inToleranceRatio ?? 0) * ownValid
+                // A hit cannot continue from one attempt into the next.
+                stableHit += own.longestStableHit
+            }
             return AggregateStats(
                 attemptCount: attempts.count,
                 medianSignedCents: pooled.medianSignedCents,
                 medianAbsCents: pooled.medianAbsCents,
-                inToleranceRatio: pooled.inToleranceRatio,
-                validCoverage: pooled.validCoverage,
-                // A hit cannot continue from one attempt into the next.
-                totalStableHit: attempts.reduce(0) { $0 + stats($1.frames, a4: a4).longestStableHit }
+                inToleranceRatio: valid > 0 ? inTolerance / valid : nil,
+                validCoverage: counted > 0 ? valid / counted : 0,
+                totalStableHit: stableHit
             )
         }
 
@@ -77,7 +97,7 @@ public struct SessionReport: Sendable, Equatable {
             return StepReport(
                 step: step,
                 latest: own.last,
-                latestStats: own.last.map { stats($0.frames, a4: $0.a4 ?? a4) },
+                latestStats: own.last.map(stats),
                 attemptCount: own.count
             )
         }
@@ -86,24 +106,35 @@ public struct SessionReport: Sendable, Equatable {
 
         let isScale = steps.contains { if case .scale = $0.rule { true } else { false } }
         guard isScale else { return }
-        let voiced = attempts.flatMap(\.frames).filter { $0.counted && $0.frame.isValid && $0.cents != nil }
-        let notes = Dictionary(grouping: voiced.filter { $0.targetMidi != nil }) { $0.targetMidi ?? 0 }
-        func share(_ isOutside: (ScoredFrame) -> Bool) -> Double? {
-            voiced.isEmpty ? nil : Double(voiced.count(where: isOutside)) / Double(voiced.count)
+        // Graded voice frames, each with the time it stands for.
+        let voiced = attempts.flatMap { attempt in
+            attempt.frames
+                .filter { $0.counted && $0.frame.isValid && $0.cents != nil }
+                .map { (frame: $0, duration: duration(of: attempt)) }
         }
+        let total = voiced.reduce(0) { $0 + $1.duration }
+        func time(_ frames: [(frame: ScoredFrame, duration: TimeInterval)], where matches: (ScoredFrame) -> Bool)
+            -> TimeInterval {
+            frames.reduce(0) { matches($1.frame) ? $0 + $1.duration : $0 }
+        }
+        let notes = Dictionary(grouping: voiced.filter { $0.frame.targetMidi != nil }) { $0.frame.targetMidi ?? 0 }
         scale = ScaleBreakdown(
-            notes: notes.sorted { $0.key < $1.key }.map { midi, frames in
-                let note = stats(frames, a4: a4)
+            notes: notes.sorted { $0.key < $1.key }.map { midi, sung in
+                let medians = StepStats.compute(
+                    sung.map(\.frame), thresholds: thresholds, a4: a4, frameDuration: frameDuration
+                )
+                let noteTime = sung.reduce(0) { $0 + $1.duration }
+                let green = time(sung) { thresholds.classify(cents: $0.cents) == .green }
                 return NoteReport(
                     midi: midi,
-                    duration: Double(note.validFrames) * frameDuration,
-                    medianSignedCents: note.medianSignedCents,
-                    medianAbsCents: note.medianAbsCents,
-                    inToleranceRatio: note.inToleranceRatio
+                    duration: noteTime,
+                    medianSignedCents: medians.medianSignedCents,
+                    medianAbsCents: medians.medianAbsCents,
+                    inToleranceRatio: noteTime > 0 ? green / noteTime : nil
                 )
             },
-            outOfSetRatio: share { $0.detectedInSet == false },
-            outOfRangeRatio: share { $0.detectedInRange == false }
+            outOfSetRatio: total > 0 ? time(voiced) { $0.detectedInSet == false } / total : nil,
+            outOfRangeRatio: total > 0 ? time(voiced) { $0.detectedInRange == false } / total : nil
         )
     }
 }

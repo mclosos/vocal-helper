@@ -52,6 +52,8 @@ public struct StepEvaluator: Sendable {
     private var onset: TimeInterval?
     private var lastValid: TimeInterval?
 
+    var frameDuration: TimeInterval { config.frameDuration }
+
     public private(set) var frames: [ScoredFrame] = []
     /// Stays `true` once the success criterion has been met.
     public private(set) var isSuccess = false

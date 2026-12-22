@@ -16,6 +16,10 @@ struct SessionReportTests {
         )
     }
 
+    private func close(_ value: Double?, _ expected: Double) -> Bool {
+        value.map { abs($0 - expected) < 1e-9 } ?? false
+    }
+
     private func report(_ attempts: [Attempt], thresholds: Thresholds = Thresholds()) -> SessionReport {
         SessionReport(
             steps: steps, attempts: attempts, thresholds: thresholds, a4: 440,
@@ -39,7 +43,7 @@ struct SessionReportTests {
         #expect(result.latestAttempts.inToleranceRatio == 1)
         #expect(result.allAttempts.attemptCount == 3)
         #expect(result.allAttempts.medianSignedCents == 15)
-        #expect(result.allAttempts.inToleranceRatio == 2.0 / 3)
+        #expect(close(result.allAttempts.inToleranceRatio, 2.0 / 3))
         #expect(result.latestAttempts.totalStableHit == 20 * Synthetic.frameDuration)
     }
 
@@ -81,13 +85,27 @@ struct SessionReportTests {
         #expect(breakdown.notes.map(\.midi) == [52, 55])
         #expect(breakdown.notes.map(\.medianSignedCents) == [100, 5])
         #expect(breakdown.notes.map(\.inToleranceRatio) == [0, 1])
-        #expect(breakdown.notes[0].duration == 30 * Synthetic.frameDuration)
-        #expect(breakdown.outOfSetRatio == 0.75)
+        #expect(close(breakdown.notes[0].duration, 30 * Synthetic.frameDuration))
+        #expect(close(breakdown.outOfSetRatio, 0.75))
         #expect(breakdown.outOfRangeRatio == 0)
     }
 
     @Test func otherExercisesHaveNoScaleBreakdown() {
         #expect(report(practice).scale == nil)
+    }
+
+    /// The sample rate halved between the attempts, so each frame of the second lasts twice as long.
+    @Test func everyAttemptIsTimedByItsOwnFrameDuration() {
+        var first = attempt(step: 0, cents: Array(repeating: 5, count: 10))
+        first.frameDuration = 0.01
+        var second = attempt(step: 1, cents: Array(repeating: 35, count: 5) + Array(repeating: nil, count: 5))
+        second.frameDuration = 0.02
+        let result = report([first, second])
+
+        #expect(result.steps[0].latestStats?.longestStableHit == 0.1)
+        #expect(abs(result.allAttempts.totalStableHit - 0.1) < 1e-9)
+        #expect(close(result.allAttempts.inToleranceRatio, 0.5))
+        #expect(abs(result.allAttempts.validCoverage - 2.0 / 3) < 1e-9)
     }
 
     @Test func emptySession() {

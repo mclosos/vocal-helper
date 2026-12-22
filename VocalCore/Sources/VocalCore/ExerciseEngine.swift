@@ -23,6 +23,9 @@ public struct Attempt: Sendable, Equatable, Codable, Identifiable {
     /// The tuning the cents were measured with: it can change between attempts.
     /// `nil` in sessions saved before it was recorded.
     public var a4: Double?
+    /// Hop size / sample rate, which changes with the input device.
+    /// `nil` in sessions saved before it was recorded.
+    public var frameDuration: TimeInterval?
 }
 
 public enum ExercisePhase: Sendable, Equatable {
@@ -224,7 +227,8 @@ public struct ExerciseEngine: Sendable {
             frames: evaluator.frames,
             stats: evaluator.stats(),
             end: end,
-            a4: evaluator.a4
+            a4: evaluator.a4,
+            frameDuration: evaluator.frameDuration
         ))
         currentEvaluator = nil
     }
