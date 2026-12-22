@@ -56,6 +56,10 @@ final class TrainerModel {
     private var singleSteps: [Int: Step] = [:]
     private var sessionID = UUID()
     private var sessionStartedAt: Date?
+    private var recorder: AudioRecorder?
+    /// Files recorded in this session.
+    private var recordings: [String] = []
+    private var recordingFailed = false
     /// The user's own sequences and scales; `nil` if their file could not be read, so it is never overwritten.
     private(set) var userSequences: [NoteSequence]?
     private(set) var userScales: [ScaleSet]?
@@ -327,7 +331,45 @@ final class TrainerModel {
         if sessionStartedAt == nil {
             sessionID = UUID()
             sessionStartedAt = Date()
+            updateRecording()
         }
+    }
+
+    // MARK: - Recording
+
+    /// Records while the option is on, a session is open and audio is coming in.
+    private func updateRecording() {
+        let wanted = settings.recordRawAudio && sessionStartedAt != nil && !recordingFailed
+        guard wanted, let analyzer, case let .running(sampleRate, _, _) = audioState else {
+            stopRecording()
+            return
+        }
+        guard recorder == nil else { return }
+        // A new part for every restart, so that nothing has to be resampled.
+        let suffix = recordings.isEmpty ? "" : "-\(recordings.count + 1)"
+        let name = "\(sessionID.uuidString)\(suffix).caf"
+        do {
+            let recorder = try AudioRecorder(url: storage.audioURL(named: name), sampleRate: sampleRate) {
+                [weak self] message in
+                Task { @MainActor in self?.failRecording(message) }
+            }
+            self.recorder = recorder
+            recordings.append(name)
+            analyzer.setSink { recorder.write($0) }
+        } catch {
+            failRecording(error.localizedDescription)
+        }
+    }
+
+    private func stopRecording() {
+        analyzer?.setSink(nil)
+        recorder = nil
+    }
+
+    private func failRecording(_ message: String) {
+        recordingFailed = true
+        stopRecording()
+        storageError = "Recording stopped: \(message)"
     }
 
     /// `nil` while nothing has been sung.
@@ -353,10 +395,16 @@ final class TrainerModel {
     /// Saves the session and starts over.
     @discardableResult
     private func closeSession() -> SessionRecord? {
-        let session = snapshot()
+        stopRecording()
+        var session = snapshot()
+        session?.audioFileName = recordings.first
         if let session {
             save { try storage.saveSession(session) }
+        } else {
+            storage.deleteAudio(named: recordings)
         }
+        recordings = []
+        recordingFailed = false
         sessionStartedAt = nil
         sessionAttempts = []
         sessionSteps = []
@@ -555,6 +603,9 @@ final class TrainerModel {
         guard settings != old else { return }
         store.save(settings)
         engine.settings = settings
+        if settings.recordRawAudio != old.recordRawAudio {
+            updateRecording()
+        }
         if settings.keyboardLowMidi != old.keyboardLowMidi || settings.keyboardHighMidi != old.keyboardHighMidi {
             selectTarget(settings.clampedToKeyboard(selectedMidi))
         }
@@ -580,6 +631,7 @@ final class TrainerModel {
         engine.frameDuration = Double(config.hopSize) / sampleRate
         let analyzer = PitchAnalyzer(ring: input.ring, sampleRate: sampleRate, gate: settings.gate, config: config)
         self.analyzer = analyzer
+        updateRecording()
         let frames = analyzer.frames()
         frameTask = Task { [weak self] in
             for await frame in frames {
@@ -592,6 +644,7 @@ final class TrainerModel {
     private func stopAnalysis() {
         frameTask?.cancel()
         frameTask = nil
+        stopRecording()
         analyzer?.stop()
         analyzer = nil
         smoother.reset()

@@ -48,6 +48,20 @@ struct Storage: Sendable {
         try decoder.decode(SessionRecord.self, from: Data(contentsOf: url))
     }
 
+    /// Where a recording goes, next to the session files.
+    func audioURL(named name: String) throws -> URL {
+        try FileManager.default.createDirectory(at: sessionsURL, withIntermediateDirectories: true)
+        return sessionsURL.appending(path: name)
+    }
+
+    /// For the recording of a session that ended without attempts.
+    func deleteAudio(named names: [String]) {
+        for name in names {
+            // Best effort: a leftover file harms nothing.
+            try? FileManager.default.removeItem(at: sessionsURL.appending(path: name))
+        }
+    }
+
     /// Newest first. Unreadable files are left alone and counted.
     func sessionSummaries() throws -> (sessions: [SessionSummary], unreadable: Int) {
         guard FileManager.default.fileExists(atPath: sessionsURL.path) else { return ([], 0) }

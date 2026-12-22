@@ -13,6 +13,9 @@ public struct SessionRecord: Sendable, Equatable, Codable, Identifiable {
     public var settings: TrainerSettings
     public var frameDuration: TimeInterval
     public var attempts: [Attempt]
+    /// The raw recording next to the session file, if one was made. Audio restarts add
+    /// further parts with the suffixes "-2", "-3" and so on.
+    public var audioFileName: String?
 
     public init(
         id: UUID,

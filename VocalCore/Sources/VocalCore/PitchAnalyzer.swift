@@ -19,10 +19,13 @@ public struct AnalysisConfig: Sendable, Equatable {
     }
 }
 
+/// Receives every chunk of raw samples the analyzer consumes, on the analysis worker.
+public typealias SampleSink = @Sendable (UnsafeBufferPointer<Float>) -> Void
+
 /// Turns the samples in a ring buffer into pitch frames over a sliding window.
 ///
 /// `@unchecked Sendable`: the detector and window state are touched only by the single worker task
-/// (`frames()` starts at most one); the task handle is behind a lock.
+/// (`frames()` starts at most one); the task handle and the sink are behind locks.
 public final class PitchAnalyzer: @unchecked Sendable {
     private let ring: SampleRingBuffer
     private let sampleRate: Double
@@ -35,6 +38,8 @@ public final class PitchAnalyzer: @unchecked Sendable {
     private let worker = OSAllocatedUnfairLock<(started: Bool, task: Task<Void, Never>?)>(
         initialState: (false, nil)
     )
+
+    private let sink = OSAllocatedUnfairLock<SampleSink?>(initialState: nil)
 
     /// `config` must be sized for `gate.minHz`, see `AnalysisConfig.forSampleRate`.
     public init(ring: SampleRingBuffer, sampleRate: Double, gate: SignalGate, config: AnalysisConfig) {
@@ -70,6 +75,11 @@ public final class PitchAnalyzer: @unchecked Sendable {
         return stream
     }
 
+    /// Once this returns, the previous sink is not running and will not be called again.
+    public func setSink(_ newSink: SampleSink?) {
+        sink.withLock { $0 = newSink }
+    }
+
     /// Safe to call more than once.
     public func stop() {
         worker.withLock { worker in
@@ -97,6 +107,7 @@ public final class PitchAnalyzer: @unchecked Sendable {
 
     /// Consumes samples and returns a frame for every completed hop. Internal for tests.
     func process(_ samples: UnsafeBufferPointer<Float>) -> [PitchFrame] {
+        sink.withLockUnchecked { $0?(samples) }
         var frames: [PitchFrame] = []
         var consumed = 0
         while consumed < samples.count {

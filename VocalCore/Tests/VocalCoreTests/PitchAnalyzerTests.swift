@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import VocalCore
 
@@ -35,6 +36,23 @@ struct PitchAnalyzerTests {
         }
         let pitches = frames.compactMap(\.hz).sorted()
         #expect(abs(PitchMath.cents(pitches[pitches.count / 2], relativeTo: 220)) <= 5)
+    }
+
+    @Test func theSinkGetsExactlyTheConsumedSamples() {
+        let analyzer = makeAnalyzer(ring: SampleRingBuffer(capacity: 1))
+        let recorded = OSAllocatedUnfairLock(initialState: [Float]())
+        analyzer.setSink { chunk in
+            let copy = Array(chunk)
+            recorded.withLock { $0 += copy }
+        }
+        let samples = sine(count: 3000)
+        samples.withUnsafeBufferPointer { buffer in
+            _ = analyzer.process(UnsafeBufferPointer(rebasing: buffer[0..<1000]))
+            _ = analyzer.process(UnsafeBufferPointer(rebasing: buffer[1000..<3000]))
+        }
+        analyzer.setSink(nil)
+        samples.withUnsafeBufferPointer { _ = analyzer.process($0) }
+        #expect(recorded.withLock { $0 } == samples)
     }
 
     @Test func streamsFramesFromTheRingUntilStopped() async {

@@ -87,6 +87,7 @@ struct ControlsPanel: View {
                 Slider(value: $model.settings.referenceVolume, in: 0...1) {
                     Text("Reference volume")
                 }
+                Toggle("Record raw audio", isOn: $model.settings.recordRawAudio)
             }
 
             Section("Keyboard") {
