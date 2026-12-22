@@ -8,11 +8,11 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 12) {
             AudioStatusView(state: model.audioState, retry: model.retryAudio)
-            if let message = model.storageError {
+            if let message = model.warning {
                 HStack {
-                    Label(message, systemImage: "externaldrive.badge.exclamationmark")
+                    Label(message, systemImage: "exclamationmark.triangle")
                     Spacer()
-                    Button("Dismiss") { model.storageError = nil }
+                    Button("Dismiss") { model.warning = nil }
                 }
                 .padding(8)
                 .background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))

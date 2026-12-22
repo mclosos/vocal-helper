@@ -5,6 +5,8 @@ import os
 @MainActor
 public final class ReferencePlayer {
     public private(set) var isPlaying = false
+    /// Why the last playback was silent; `nil` if it could be played.
+    public private(set) var lastError: String?
 
     private var engine: AVAudioEngine?
     private let player = AVAudioPlayerNode()
@@ -50,6 +52,7 @@ public final class ReferencePlayer {
 
     private func begin() -> Int {
         stop()
+        lastError = nil
         isPlaying = true
         return session
     }
@@ -70,7 +73,10 @@ public final class ReferencePlayer {
         guard !samples.isEmpty,
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
               let channel = buffer.floatChannelData?[0]
-        else { return }
+        else {
+            fail("Cannot prepare the tone")
+            return
+        }
         buffer.frameLength = buffer.frameCapacity
         samples.withUnsafeBufferPointer { source in
             if let base = source.baseAddress { channel.update(from: base, count: source.count) }
@@ -114,7 +120,7 @@ public final class ReferencePlayer {
         let sampleRate = engine.outputNode.outputFormat(forBus: 0).sampleRate
         guard sampleRate > 0, let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)
         else {
-            log.error("No output device")
+            fail("No output device")
             return nil
         }
         engine.attach(player)
@@ -122,13 +128,18 @@ public final class ReferencePlayer {
         do {
             try engine.start()
         } catch {
-            log.error("Cannot start the output engine: \(error.localizedDescription)")
+            fail("Cannot start the output: \(error.localizedDescription)")
             engine.detach(player)
             return nil
         }
         self.engine = engine
         observeConfigurationChanges(of: engine)
         return format
+    }
+
+    private func fail(_ message: String) {
+        lastError = message
+        log.error("\(message)")
     }
 
     private func discardEngine() {

@@ -63,8 +63,8 @@ final class TrainerModel {
     /// The user's own sequences and scales; `nil` if their file could not be read, so it is never overwritten.
     private(set) var userSequences: [NoteSequence]?
     private(set) var userScales: [ScaleSet]?
-    /// A problem with saving or loading, until dismissed.
-    var storageError: String?
+    /// A problem with files, recording or the reference tone, until dismissed.
+    var warning: String?
     var settings: TrainerSettings {
         didSet { settingsChanged(from: oldValue) }
     }
@@ -161,7 +161,7 @@ final class TrainerModel {
             updateEngine { $0.referenceStarted() }
             await playTone(midi)
             guard !Task.isCancelled else { return }
-            endReference(listen: true)
+            endReference(listen: referencePlayed())
         }
     }
 
@@ -178,7 +178,7 @@ final class TrainerModel {
                 noteDuration: settings.referenceDuration
             )
             guard !Task.isCancelled else { return }
-            endReference(listen: true)
+            endReference(listen: referencePlayed())
         }
     }
 
@@ -374,7 +374,7 @@ final class TrainerModel {
     private func failRecording(_ message: String) {
         recordingFailed = true
         stopRecording()
-        storageError = "Recording stopped: \(message)"
+        warning = "Recording stopped: \(message)"
     }
 
     /// `nil` while nothing has been sung.
@@ -461,6 +461,7 @@ final class TrainerModel {
             await playTone(midi)
             guard !Task.isCancelled else { return }
             resumesPractice = false
+            _ = referencePlayed()
             endReference(listen: resumes)
         }
         // After `play`, which clears it.
@@ -470,6 +471,13 @@ final class TrainerModel {
     /// Listening, or about to again once a preview ends.
     private var isPracticing: Bool {
         phase == .listening || resumesPractice
+    }
+
+    /// Says why the reference was silent, if it was.
+    private func referencePlayed() -> Bool {
+        guard let error = referencePlayer.lastError else { return true }
+        warning = "Cannot play the reference: \(error)"
+        return false
     }
 
     private func endReference(listen: Bool) {
@@ -524,12 +532,12 @@ final class TrainerModel {
         do {
             userSequences = try storage.loadSequences()
         } catch {
-            storageError = "Cannot read saved sequences, so changes to them are not saved: \(error.localizedDescription)"
+            warning = "Cannot read saved sequences, so changes to them are not saved: \(error.localizedDescription)"
         }
         do {
             userScales = try storage.loadScales()
         } catch {
-            storageError = "Cannot read saved scales, so changes to them are not saved: \(error.localizedDescription)"
+            warning = "Cannot read saved scales, so changes to them are not saved: \(error.localizedDescription)"
         }
     }
 
@@ -559,7 +567,7 @@ final class TrainerModel {
         do {
             try write()
         } catch {
-            storageError = "Cannot save: \(error.localizedDescription)"
+            warning = "Cannot save: \(error.localizedDescription)"
         }
     }
 
