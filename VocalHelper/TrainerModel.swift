@@ -477,6 +477,11 @@ final class TrainerModel {
 
     private func selectTarget(_ midi: Int) {
         guard midi != selectedMidi else { return }
+        // Only the single-note exercise is made of the target: others must keep their steps.
+        guard mode == .single else {
+            selectedMidi = midi
+            return
+        }
         // A reference that is still playing belongs to the old target. The session goes on.
         abandonAttempt()
         selectedMidi = midi
