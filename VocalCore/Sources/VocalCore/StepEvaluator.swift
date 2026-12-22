@@ -38,6 +38,9 @@ public struct StepEvaluator: Sendable {
     private let thresholds: Thresholds
     private let a4: Double
     private let config: EvaluatorConfig
+    /// While set, nothing is counted until the evaluator has heard a pause.
+    private var awaitsPause: Bool
+    private var silenceStart: TimeInterval?
     private var onset: TimeInterval?
     private var lastValid: TimeInterval?
 
@@ -45,7 +48,15 @@ public struct StepEvaluator: Sendable {
     /// Stays `true` once the success criterion has been met.
     public private(set) var isSuccess = false
 
-    public init(rule: TargetRule, thresholds: Thresholds, a4: Double, config: EvaluatorConfig) {
+    /// `requireFreshOnset` keeps a note that is still being held from counting for this step too.
+    public init(
+        rule: TargetRule,
+        thresholds: Thresholds,
+        a4: Double,
+        config: EvaluatorConfig,
+        requireFreshOnset: Bool = false
+    ) {
+        awaitsPause = requireFreshOnset
         self.rule = rule
         self.thresholds = thresholds
         self.a4 = a4
@@ -56,12 +67,17 @@ public struct StepEvaluator: Sendable {
     public mutating func add(_ frame: PitchFrame) -> ScoredFrame {
         var target: Int?
         var cents: Double?
+        if awaitsPause {
+            listenForPause(frame)
+        }
         if frame.isValid, let hz = frame.hz {
             // A new segment starts after enough silence. Onsets are transitions, not wrong notes.
-            if lastValid.map({ frame.timestamp - $0 - config.frameDuration >= config.voiceGap }) ?? true {
+            if !awaitsPause, lastValid.map({ frame.timestamp - $0 - config.frameDuration >= config.voiceGap }) ?? true {
                 onset = frame.timestamp
             }
-            lastValid = frame.timestamp
+            if !awaitsPause {
+                lastValid = frame.timestamp
+            }
             target = rule.target(for: hz, a4: a4)
             cents = target.map {
                 PitchMath.cents(hz, relativeTo: PitchMath.hz(fromMidi: Double($0), a4: a4))
@@ -71,7 +87,12 @@ public struct StepEvaluator: Sendable {
         }
 
         let inOnset = onset.map { frame.timestamp < $0 + config.onsetIgnore } ?? false
-        let scored = ScoredFrame(frame: frame, targetMidi: target, cents: cents, counted: !inOnset)
+        let scored = ScoredFrame(
+            frame: frame,
+            targetMidi: target,
+            cents: cents,
+            counted: !inOnset && !awaitsPause
+        )
         frames.append(scored)
         isSuccess = isSuccess || meetsCriterion(at: frame.timestamp)
         return scored
@@ -79,6 +100,18 @@ public struct StepEvaluator: Sendable {
 
     public func stats() -> StepStats {
         StepStats.compute(frames, thresholds: thresholds, a4: a4, frameDuration: config.frameDuration)
+    }
+
+    private mutating func listenForPause(_ frame: PitchFrame) {
+        guard !frame.isValid else {
+            silenceStart = nil
+            return
+        }
+        let start = silenceStart ?? frame.timestamp
+        silenceStart = start
+        if frame.timestamp - start + config.frameDuration >= config.voiceGap {
+            awaitsPause = false
+        }
     }
 
     private func meetsCriterion(at now: TimeInterval) -> Bool {

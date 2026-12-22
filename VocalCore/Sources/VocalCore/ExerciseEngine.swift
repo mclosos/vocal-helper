@@ -36,6 +36,11 @@ public struct ExerciseEngine: Sendable {
     public var settings: TrainerSettings
     public var frameDuration: TimeInterval
     private var skipsReferenceTail = false
+    /// Set when the step changes, until listening starts for the new one.
+    private var stepChanged = false
+    private var lastTimestamp: TimeInterval = 0
+    /// Last time the singer was heard, outside the reference.
+    private var lastVoiced: TimeInterval?
     /// Timestamp of the first frame of the current listening phase.
     private var listeningStart: TimeInterval?
 
@@ -48,14 +53,27 @@ public struct ExerciseEngine: Sendable {
     public private(set) var currentEvaluator: StepEvaluator?
 
     public init(steps: [Step], settings: TrainerSettings, frameDuration: TimeInterval) {
-        precondition(!steps.isEmpty, "An exercise needs at least one step")
         self.steps = steps
         self.settings = settings
         self.frameDuration = frameDuration
     }
 
+    public var currentStep: Step? {
+        steps.indices.contains(currentIndex) ? steps[currentIndex] : nil
+    }
+
+    public func attempts(for stepID: Step.ID) -> [Attempt] {
+        attempts.filter { $0.stepID == stepID }
+    }
+
+    public func latestAttempt(for stepID: Step.ID) -> Attempt? {
+        attempts.last { $0.stepID == stepID }
+    }
+
     public mutating func referenceStarted() {
         abandonAttempt()
+        // The reference separates the notes, so nothing is being held afterwards.
+        lastVoiced = nil
         phase = .playingReference
     }
 
@@ -72,6 +90,10 @@ public struct ExerciseEngine: Sendable {
     }
 
     public mutating func add(_ frame: PitchFrame) {
+        lastTimestamp = frame.timestamp
+        if frame.isValid, phase != .playingReference {
+            lastVoiced = frame.timestamp
+        }
         guard phase == .listening else { return }
         let start = listeningStart ?? frame.timestamp
         listeningStart = start
@@ -80,7 +102,7 @@ public struct ExerciseEngine: Sendable {
         currentEvaluator?.add(frame)
         if currentEvaluator?.isSuccess == true {
             finishAttempt(.success)
-            phase = .finished
+            succeeded()
         } else if let timeout = settings.stepTimeout, frame.timestamp - start >= timeout {
             finishAttempt(.timeout)
             phase = .idle
@@ -93,6 +115,26 @@ public struct ExerciseEngine: Sendable {
             finishAttempt(.manual)
         }
         phase = .idle
+        lastVoiced = nil
+    }
+
+    public mutating func next() {
+        select(index: currentIndex + 1)
+    }
+
+    public mutating func previous() {
+        select(index: currentIndex - 1)
+    }
+
+    /// Moves to a step, recording a live attempt as it is. An index out of range is ignored.
+    public mutating func select(index: Int) {
+        guard steps.indices.contains(index) else { return }
+        if phase == .listening {
+            finishAttempt(.manual)
+        }
+        stepChanged = stepChanged || index != currentIndex
+        currentIndex = index
+        phase = .idle
     }
 
     /// Makes the current step ready for a new attempt.
@@ -101,14 +143,35 @@ public struct ExerciseEngine: Sendable {
         phase = .idle
     }
 
+    private mutating func succeeded() {
+        if currentIndex == steps.count - 1 {
+            phase = .finished
+        } else if settings.autoAdvance {
+            currentIndex += 1
+            stepChanged = true
+            listen(skippingReferenceTail: false)
+        } else {
+            phase = .idle
+        }
+    }
+
     private mutating func listen(skippingReferenceTail: Bool) {
+        guard let step = currentStep else {
+            phase = .idle
+            return
+        }
+        let config = EvaluatorConfig(settings: settings, frameDuration: frameDuration)
+        let isHeld = lastVoiced.map { lastTimestamp - $0 < config.voiceGap } ?? false
+        let requireFreshOnset = stepChanged && isHeld
+        stepChanged = false
         skipsReferenceTail = skippingReferenceTail
         listeningStart = nil
         currentEvaluator = StepEvaluator(
-            rule: steps[currentIndex].rule,
+            rule: step.rule,
             thresholds: settings.thresholds,
             a4: settings.a4,
-            config: EvaluatorConfig(settings: settings, frameDuration: frameDuration)
+            config: config,
+            requireFreshOnset: requireFreshOnset
         )
         phase = .listening
     }
