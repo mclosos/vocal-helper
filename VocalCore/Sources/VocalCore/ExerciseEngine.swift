@@ -39,6 +39,8 @@ public struct ExerciseEngine: Sendable {
     public var settings: TrainerSettings
     public var frameDuration: TimeInterval
     private var skipsReferenceTail = false
+    /// Set while a reference has interrupted scale practice, until listening starts or the user moves on.
+    private var practiceInterrupted = false
     /// Set when the step changes, until listening starts for the new one.
     private var stepChanged = false
     private var lastTimestamp: TimeInterval = 0
@@ -61,6 +63,11 @@ public struct ExerciseEngine: Sendable {
         self.frameDuration = frameDuration
     }
 
+    /// Scale practice is running, or waits for a reference to end.
+    public var isPracticing: Bool {
+        practiceInterrupted || (phase == .listening && currentStep?.rule.isContinuous == true)
+    }
+
     public var currentStep: Step? {
         steps.indices.contains(currentIndex) ? steps[currentIndex] : nil
     }
@@ -74,6 +81,7 @@ public struct ExerciseEngine: Sendable {
     }
 
     public mutating func referenceStarted() {
+        practiceInterrupted = isPracticing
         abandonAttempt()
         // The reference separates the notes, so nothing is being held afterwards.
         lastVoiced = nil
@@ -84,6 +92,22 @@ public struct ExerciseEngine: Sendable {
     public mutating func referenceEnded() {
         guard phase == .playingReference else { return }
         listen(skippingReferenceTail: true)
+    }
+
+    /// The reference was cut off and nothing follows it: nobody must be left waiting for it.
+    public mutating func referenceInterrupted() {
+        guard phase == .playingReference else { return }
+        phase = .idle
+    }
+
+    /// A note played just to be heard: only interrupted practice goes on after it.
+    public mutating func previewEnded() {
+        guard phase == .playingReference else { return }
+        if practiceInterrupted {
+            listen(skippingReferenceTail: true)
+        } else {
+            phase = .idle
+        }
     }
 
     /// Start without playing the reference.
@@ -119,6 +143,7 @@ public struct ExerciseEngine: Sendable {
             finishAttempt(.manual)
         }
         phase = .idle
+        practiceInterrupted = false
         lastVoiced = nil
     }
 
@@ -139,12 +164,14 @@ public struct ExerciseEngine: Sendable {
         stepChanged = stepChanged || index != currentIndex
         currentIndex = index
         phase = .idle
+        practiceInterrupted = false
     }
 
     /// Makes the current step ready for a new attempt.
     public mutating func repeatCurrent() {
         abandonAttempt()
         phase = .idle
+        practiceInterrupted = false
     }
 
     private mutating func succeeded() {
@@ -160,6 +187,7 @@ public struct ExerciseEngine: Sendable {
     }
 
     private mutating func listen(skippingReferenceTail: Bool) {
+        practiceInterrupted = false
         guard let step = currentStep else {
             phase = .idle
             return

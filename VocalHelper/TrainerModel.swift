@@ -93,8 +93,6 @@ final class TrainerModel {
     private var analyzer: PitchAnalyzer?
     private var frameTask: Task<Void, Never>?
     private var playbackTask: Task<Void, Never>?
-    /// Set while a key preview has interrupted a scale practice that goes on afterwards.
-    private var resumesPractice = false
     /// Changes on every frame, so views observe the properties copied out of it instead.
     @ObservationIgnored private var engine: ExerciseEngine
     private var smoother = MedianSmoother()
@@ -187,8 +185,9 @@ final class TrainerModel {
         beginSession()
         play { [self] in
             await ensureInput()
-            guard !Task.isCancelled, isRunning else { return }
-            updateEngine { $0.startListening() }
+            guard !Task.isCancelled else { return }
+            // Without a microphone there is nothing to wait for.
+            updateEngine { isRunning ? $0.startListening() : $0.stop() }
         }
     }
 
@@ -440,8 +439,8 @@ final class TrainerModel {
     private func cancelPlayback() {
         playbackTask?.cancel()
         playbackTask = nil
-        resumesPractice = false
         referencePlayer.stop()
+        updateEngine { $0.referenceInterrupted() }
     }
 
     private func playTone(_ midi: Int) async {
@@ -455,22 +454,13 @@ final class TrainerModel {
 
     /// Plays a note without grading it; a scale practice that was running goes on afterwards.
     private func preview(_ midi: Int) {
-        let resumes = mode == .scale && isPracticing
         play { [self] in
             updateEngine { $0.referenceStarted() }
             await playTone(midi)
             guard !Task.isCancelled else { return }
-            resumesPractice = false
             _ = referencePlayed()
-            endReference(listen: resumes)
+            updateEngine { isRunning ? $0.previewEnded() : $0.stop() }
         }
-        // After `play`, which clears it.
-        resumesPractice = resumes
-    }
-
-    /// Listening, or about to again once a preview ends.
-    private var isPracticing: Bool {
-        phase == .listening || resumesPractice
     }
 
     /// Says why the reference was silent, if it was.
@@ -573,7 +563,7 @@ final class TrainerModel {
 
     /// Practice goes on with the new set if it was running.
     private func replaceScale(with scale: ScaleSet) {
-        let resumes = isPracticing
+        let resumes = engine.isPracticing
         leaveExercise()
         self.scale = scale
         rebuildEngine()

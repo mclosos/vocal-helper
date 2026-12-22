@@ -74,6 +74,43 @@ struct ExerciseEngineTests {
         #expect(engine.attempts.count == 2)
     }
 
+    @Test func aCutOffReferenceLeavesTheExerciseIdle() {
+        var engine = makeEngine()
+        engine.referenceStarted()
+        engine.referenceInterrupted()
+        #expect(engine.phase == .idle)
+        engine.referenceEnded()
+        #expect(engine.phase == .idle)
+    }
+
+    @Test func scalePracticeGoesOnAfterPreviews() {
+        var engine = ExerciseEngine(
+            steps: [Step(rule: .scale(ScaleSet.presets[0]))],
+            settings: TrainerSettings(),
+            frameDuration: Synthetic.frameDuration
+        )
+        engine.startListening()
+        // A second key is clicked while the first one still sounds.
+        engine.referenceStarted()
+        engine.referenceInterrupted()
+        #expect(engine.isPracticing)
+        engine.referenceStarted()
+        engine.previewEnded()
+        #expect(engine.phase == .listening)
+
+        engine.referenceStarted()
+        engine.stop()
+        #expect(!engine.isPracticing)
+    }
+
+    @Test func aPreviewDoesNotStartAnExercise() {
+        var engine = makeEngine()
+        engine.startListening()
+        engine.referenceStarted()
+        engine.previewEnded()
+        #expect(engine.phase == .idle)
+    }
+
     @Test func everyAttemptKeepsItsTuning() {
         var engine = makeEngine()
         engine.startListening()
