@@ -23,4 +23,15 @@ enum Synthetic {
     static func scored(cents: Double?, counted: Bool = true) -> ScoredFrame {
         ScoredFrame(frame: frame(cents: cents), targetMidi: target, cents: cents, counted: counted)
     }
+
+    /// Frames one hop apart for `duration` seconds; `cents` is asked for each frame index.
+    static func frames(
+        _ duration: TimeInterval,
+        from start: TimeInterval = 0,
+        cents: (Int) -> Double?
+    ) -> [PitchFrame] {
+        (0..<Int((duration / frameDuration).rounded())).map {
+            frame(cents: cents($0), timestamp: start + Double($0) * frameDuration)
+        }
+    }
 }
