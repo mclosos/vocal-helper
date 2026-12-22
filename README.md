@@ -39,3 +39,7 @@ open DerivedData/Build/Products/Release/VocalHelper.app
 Allow microphone access when asked, and use headphones for the best results.
 
 Something wrong? See [Troubleshooting](docs/troubleshooting.md).
+
+## License
+
+[MIT](LICENSE)
