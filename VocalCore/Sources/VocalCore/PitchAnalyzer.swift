@@ -32,7 +32,7 @@ public final class PitchAnalyzer: @unchecked Sendable {
     private let gate: SignalGate
     private let config: AnalysisConfig
     private let detector: YINDetector
-    private var window: [Float]
+    private(set) var window: [Float]
     private var filled = 0
     private var totalSamples = 0
     private let worker = OSAllocatedUnfairLock<(started: Bool, task: Task<Void, Never>?)>(
