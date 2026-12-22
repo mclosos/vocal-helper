@@ -10,6 +10,9 @@ struct ReportView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var export: CSVDocument?
     @State private var exportError: String?
+    /// Computed once, off the main actor: a long session takes a while, and the parent redraws often.
+    @State private var report: SessionReport?
+    @State private var isPreparingExport = false
 
     private struct Row: Identifiable {
         var id: UUID
@@ -27,48 +30,26 @@ struct ReportView: View {
     }
 
     var body: some View {
-        let report = session.report(thresholds: thresholds)
         VStack(alignment: .leading, spacing: 16) {
             Text("Report: \(session.exerciseName)")
                 .font(.title2.bold())
             Text("Green ≤ \(Int(thresholds.green)) ¢, red > \(Int(thresholds.red)) ¢, A4 = \(Int(session.settings.a4)) Hz")
                 .foregroundStyle(.secondary)
 
-            aggregates(report)
-
-            Table(of: Row.self) {
-                Group {
-                    TableColumn("Step") { (row: Row) in Text("\(row.index + 1)") }
-                        .width(36)
-                    TableColumn("Target", value: \Row.target)
-                    TableColumn("Sung", value: \Row.detected)
-                    TableColumn("Signed") { (row: Row) in
-                        Text("\(row.signed) \(row.accuracy.symbol)")
-                            .foregroundStyle(row.accuracy.color)
-                    }
-                    TableColumn("Absolute", value: \Row.absolute)
-                    TableColumn("Wrong note", value: \Row.semitones)
-                }
-                Group {
-                    TableColumn("In tolerance", value: \Row.inTolerance)
-                    TableColumn("Stable hit", value: \Row.stableHit)
-                    TableColumn("Signal", value: \Row.coverage)
-                    TableColumn("Attempts") { (row: Row) in Text("\(row.attempts)") }
-                    TableColumn("") { (row: Row) in
-                        Button("Retry") {
-                            dismiss()
-                            retry(row.index)
-                        }
-                        .disabled(!canRetry)
-                    }
-                }
-            } rows: {
-                ForEach(rows(report)) { TableRow($0) }
+            if let report {
+                content(report)
+            } else {
+                ProgressView("Calculating…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .monospacedDigit()
 
             HStack {
-                Button("Export CSV…") { export = CSVDocument(text: CSVExporter.csv(session)) }
+                Button("Export CSV…") { prepareExport() }
+                    .disabled(isPreparingExport)
+                if isPreparingExport {
+                    ProgressView()
+                        .controlSize(.small)
+                }
                 if let exportError {
                     Text(exportError)
                         .foregroundStyle(.orange)
@@ -80,6 +61,11 @@ struct ReportView: View {
         }
         .padding(20)
         .frame(minWidth: 960, minHeight: 460)
+        .task(id: thresholds) {
+            report = await Task.detached { [session, thresholds] in
+                session.report(thresholds: thresholds)
+            }.value
+        }
         .fileExporter(
             isPresented: Binding(get: { export != nil }, set: { if !$0 { export = nil } }),
             document: export,
@@ -92,6 +78,51 @@ struct ReportView: View {
                 exportError = nil
             }
         }
+    }
+
+    private func prepareExport() {
+        isPreparingExport = true
+        Task {
+            let text = await Task.detached { [session] in CSVExporter.csv(session) }.value
+            export = CSVDocument(text: text)
+            isPreparingExport = false
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ report: SessionReport) -> some View {
+        aggregates(report)
+
+        Table(of: Row.self) {
+            Group {
+                TableColumn("Step") { (row: Row) in Text("\(row.index + 1)") }
+                    .width(36)
+                TableColumn("Target", value: \Row.target)
+                TableColumn("Sung", value: \Row.detected)
+                TableColumn("Signed") { (row: Row) in
+                    Text("\(row.signed) \(row.accuracy.symbol)")
+                        .foregroundStyle(row.accuracy.color)
+                }
+                TableColumn("Absolute", value: \Row.absolute)
+                TableColumn("Wrong note", value: \Row.semitones)
+            }
+            Group {
+                TableColumn("In tolerance", value: \Row.inTolerance)
+                TableColumn("Stable hit", value: \Row.stableHit)
+                TableColumn("Signal", value: \Row.coverage)
+                TableColumn("Attempts") { (row: Row) in Text("\(row.attempts)") }
+                TableColumn("") { (row: Row) in
+                    Button("Retry") {
+                        dismiss()
+                        retry(row.index)
+                    }
+                    .disabled(!canRetry)
+                }
+            }
+        } rows: {
+            ForEach(rows(report)) { TableRow($0) }
+        }
+        .monospacedDigit()
     }
 
     private func aggregates(_ report: SessionReport) -> some View {

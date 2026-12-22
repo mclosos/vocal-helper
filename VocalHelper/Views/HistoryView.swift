@@ -54,11 +54,14 @@ struct HistoryView: View {
         }
     }
 
+    /// Off the main actor: a long session is megabytes of JSON.
     private func open(_ session: Storage.SessionSummary) {
-        do {
-            opened = try Storage().loadSession(at: session.url)
-        } catch {
-            message = "Cannot open the session: \(error.localizedDescription)"
+        Task {
+            do {
+                opened = try await Task.detached { try Storage().loadSession(at: session.url) }.value
+            } catch {
+                message = "Cannot open the session: \(error.localizedDescription)"
+            }
         }
     }
 }
