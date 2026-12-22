@@ -13,9 +13,20 @@ struct SequenceStripView: View {
                 Text(model.sequence.name)
                     .font(.headline)
                 Spacer()
-                Menu("Presets") {
+                Menu("Sequences") {
                     ForEach(NoteSequence.presets) { preset in
                         Button(preset.name) { model.load(preset) }
+                    }
+                    if let saved = model.userSequences, !saved.isEmpty {
+                        Divider()
+                        ForEach(saved) { sequence in
+                            Button(sequence.name) { model.load(sequence) }
+                        }
+                        Menu("Delete") {
+                            ForEach(saved) { sequence in
+                                Button(sequence.name) { model.deleteSequence(sequence.id) }
+                            }
+                        }
                     }
                 }
                 .fixedSize()

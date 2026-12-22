@@ -3,6 +3,7 @@ import VocalCore
 
 struct ControlsPanel: View {
     @Bindable var model: TrainerModel
+    @State private var showsHistory = false
 
     var body: some View {
         Form {
@@ -32,6 +33,7 @@ struct ControlsPanel: View {
                         .disabled(!model.canEndSession)
                     Button("Report") { model.showReport() }
                         .disabled(model.sessionAttempts.isEmpty)
+                    Button("History…") { showsHistory = true }
                 }
                 switch model.mode {
                 case .single:
@@ -98,6 +100,9 @@ struct ControlsPanel: View {
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $showsHistory) {
+            HistoryView(thresholds: model.settings.thresholds)
+        }
     }
 
     private var mode: Binding<TrainerMode> {

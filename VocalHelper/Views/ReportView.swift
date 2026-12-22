@@ -2,7 +2,7 @@ import SwiftUI
 import VocalCore
 
 struct ReportView: View {
-    let session: SessionSnapshot
+    let session: SessionRecord
     let thresholds: Thresholds
     let canRetry: Bool
     /// Called with the index of the step to sing again.
@@ -29,7 +29,7 @@ struct ReportView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Report: \(session.exerciseName)")
                 .font(.title2.bold())
-            Text("Green ≤ \(Int(thresholds.green)) ¢, red > \(Int(thresholds.red)) ¢, A4 = \(Int(session.a4)) Hz")
+            Text("Green ≤ \(Int(thresholds.green)) ¢, red > \(Int(thresholds.red)) ¢, A4 = \(Int(session.settings.a4)) Hz")
                 .foregroundStyle(.secondary)
 
             aggregates(report)

@@ -48,12 +48,19 @@ final class TrainerModel {
     private(set) var attempts: [Attempt] = []
 
     /// The report on screen.
-    var report: SessionSnapshot?
+    var report: SessionRecord?
     /// Attempts since the session began; it outlives target changes in the single-note mode.
     private(set) var sessionAttempts: [Attempt] = []
     /// Single-note steps of the session, one per note, in the order they were first sung.
     private var sessionSteps: [Step] = []
     private var singleSteps: [Int: Step] = [:]
+    private var sessionID = UUID()
+    private var sessionStartedAt: Date?
+    /// The user's own sequences and scales; `nil` if their file could not be read, so it is never overwritten.
+    private(set) var userSequences: [NoteSequence]?
+    private(set) var userScales: [ScaleSet]?
+    /// A problem with saving or loading, until dismissed.
+    var storageError: String?
     var settings: TrainerSettings {
         didSet { settingsChanged(from: oldValue) }
     }
@@ -76,6 +83,7 @@ final class TrainerModel {
     var canEditSequence: Bool { phase != .listening }
 
     private let store = SettingsStore()
+    private let storage = Storage()
     private let input = AudioInput()
     private let referencePlayer = ReferencePlayer()
     private var analyzer: PitchAnalyzer?
@@ -95,6 +103,7 @@ final class TrainerModel {
         engine = ExerciseEngine(steps: [], settings: settings, frameDuration: 512.0 / 48000)
         selectedMidi = settings.clampedToKeyboard(selectedMidi)
         rebuildEngine()
+        loadLibrary()
         input.onStateChange = { [weak self] state in
             self?.audioStateChanged(to: state)
         }
@@ -139,6 +148,7 @@ final class TrainerModel {
     func playTarget() {
         // Scale practice has no target to play.
         guard mode != .scale, let midi = targetMidi else { return }
+        beginSession()
         play { [self] in
             await ensureInput()
             guard !Task.isCancelled else { return }
@@ -168,6 +178,7 @@ final class TrainerModel {
 
     /// Listens without playing the reference.
     func startListening() {
+        beginSession()
         play { [self] in
             await ensureInput()
             guard !Task.isCancelled, isRunning else { return }
@@ -219,7 +230,30 @@ final class TrainerModel {
     }
 
     func newSequence() {
-        load(NoteSequence(name: "New sequence"))
+        let names = Set((userSequences ?? []).map(\.name))
+        var number = 1
+        while names.contains("Sequence \(number)") { number += 1 }
+        load(NoteSequence(name: "Sequence \(number)"))
+    }
+
+    func deleteSequence(_ id: NoteSequence.ID) {
+        guard canEditSequence, var saved = userSequences else { return }
+        saved.removeAll { $0.id == id }
+        userSequences = saved
+        save { try storage.saveSequences(saved) }
+        if sequence.id == id {
+            load(NoteSequence.presets[0])
+        }
+    }
+
+    func deleteScale(_ id: ScaleSet.ID) {
+        guard var saved = userScales else { return }
+        saved.removeAll { $0.id == id }
+        userScales = saved
+        save { try storage.saveScales(saved) }
+        if scale.id == id {
+            load(ScaleSet.presets[0])
+        }
     }
 
     func load(_ scale: ScaleSet) {
@@ -233,8 +267,18 @@ final class TrainerModel {
         guard edited != scale else { return }
         if ScaleSet.presets.contains(where: { $0.id == edited.id }) {
             edited.id = UUID()
+            if ScaleSet.presets.contains(where: { $0.name == edited.name }) {
+                edited.name += " (edited)"
+            }
+        }
+        if edited.name == "Custom" {
+            // Numbered, so that saved sets can be told apart; an edited set keeps its number.
+            let saved = userScales ?? []
+            let own = saved.first { $0.id == edited.id && $0.name.hasPrefix("Custom ") }
+            edited.name = own?.name ?? "Custom \(saved.filter { $0.name.hasPrefix("Custom ") }.count + 1)"
         }
         replaceScale(with: edited)
+        saveScale(edited)
     }
 
     func retryAudio() {
@@ -242,6 +286,13 @@ final class TrainerModel {
     }
 
     // MARK: - Session
+
+    /// Saves a session that is still open, when the window or the app is closing.
+    func flushSession() {
+        abandonAttempt()
+        closeSession()
+        rebuildEngine()
+    }
 
     var canEndSession: Bool { !sessionAttempts.isEmpty || phase == .listening }
 
@@ -258,11 +309,12 @@ final class TrainerModel {
     }
 
     /// Whether the steps of a report are still the ones of the current exercise.
-    func canRetry(_ session: SessionSnapshot) -> Bool {
-        session.mode == mode && (mode == .single || (mode == .sequence && session.steps.map(\.rule) == steps.map(\.rule)))
+    func canRetry(_ session: SessionRecord) -> Bool {
+        session.mode == mode.rawValue
+            && (mode == .single || (mode == .sequence && session.steps.map(\.rule) == steps.map(\.rule)))
     }
 
-    func retry(_ session: SessionSnapshot, step index: Int) {
+    func retry(_ session: SessionRecord, step index: Int) {
         guard canRetry(session), session.steps.indices.contains(index) else { return }
         if mode == .sequence {
             selectStep(index)
@@ -271,26 +323,41 @@ final class TrainerModel {
         }
     }
 
+    private func beginSession() {
+        if sessionStartedAt == nil {
+            sessionID = UUID()
+            sessionStartedAt = Date()
+        }
+    }
+
     /// `nil` while nothing has been sung.
-    private func snapshot() -> SessionSnapshot? {
+    private func snapshot() -> SessionRecord? {
         guard !sessionAttempts.isEmpty else { return nil }
         let exerciseName = switch mode {
         case .single: "Single note"
         case .sequence: sequence.name
         case .scale: scale.name
         }
-        return SessionSnapshot(
-            mode: mode,
+        return SessionRecord(
+            id: sessionID,
+            startedAt: sessionStartedAt ?? Date(),
+            mode: mode.rawValue,
             exerciseName: exerciseName,
             steps: mode == .single ? sessionSteps : steps,
-            attempts: sessionAttempts,
+            settings: settings,
             frameDuration: engine.frameDuration,
-            a4: settings.a4
+            attempts: sessionAttempts
         )
     }
 
-    private func closeSession() -> SessionSnapshot? {
+    /// Saves the session and starts over.
+    @discardableResult
+    private func closeSession() -> SessionRecord? {
         let session = snapshot()
+        if let session {
+            save { try storage.saveSession(session) }
+        }
+        sessionStartedAt = nil
         sessionAttempts = []
         sessionSteps = []
         singleSteps = [:]
@@ -352,7 +419,7 @@ final class TrainerModel {
     /// Records a live attempt before the exercise is replaced, and ends the session with it.
     private func leaveExercise() {
         abandonAttempt()
-        _ = closeSession()
+        closeSession()
     }
 
     private func abandonAttempt() {
@@ -370,8 +437,61 @@ final class TrainerModel {
 
     private func editSequence(_ edit: (inout NoteSequence) -> Void) {
         leaveExercise()
-        edit(&sequence)
+        var edited = sequence
+        edit(&edited)
+        // Editing a preset makes a copy of it.
+        if NoteSequence.presets.contains(where: { $0.id == edited.id }) {
+            edited.id = UUID()
+            edited.name += " (edited)"
+        }
+        sequence = edited
         rebuildEngine()
+        saveSequence(edited)
+    }
+
+    // MARK: - Library
+
+    private func loadLibrary() {
+        do {
+            userSequences = try storage.loadSequences()
+        } catch {
+            storageError = "Cannot read saved sequences, so changes to them are not saved: \(error.localizedDescription)"
+        }
+        do {
+            userScales = try storage.loadScales()
+        } catch {
+            storageError = "Cannot read saved scales, so changes to them are not saved: \(error.localizedDescription)"
+        }
+    }
+
+    private func saveSequence(_ sequence: NoteSequence) {
+        guard var saved = userSequences else { return }
+        if let index = saved.firstIndex(where: { $0.id == sequence.id }) {
+            saved[index] = sequence
+        } else {
+            saved.append(sequence)
+        }
+        userSequences = saved
+        save { try storage.saveSequences(saved) }
+    }
+
+    private func saveScale(_ scale: ScaleSet) {
+        guard var saved = userScales else { return }
+        if let index = saved.firstIndex(where: { $0.id == scale.id }) {
+            saved[index] = scale
+        } else {
+            saved.append(scale)
+        }
+        userScales = saved
+        save { try storage.saveScales(saved) }
+    }
+
+    private func save(_ write: () throws -> Void) {
+        do {
+            try write()
+        } catch {
+            storageError = "Cannot save: \(error.localizedDescription)"
+        }
     }
 
     /// Practice goes on with the new set if it was running.
@@ -410,6 +530,10 @@ final class TrainerModel {
         change(&engine)
         if phase != engine.phase {
             phase = engine.phase
+            // Listening can also start on its own, for example after a sequence was played.
+            if phase == .listening {
+                beginSession()
+            }
         }
         if currentIndex != engine.currentIndex {
             currentIndex = engine.currentIndex

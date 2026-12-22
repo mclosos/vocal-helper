@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import VocalCore
 
@@ -7,6 +8,15 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 12) {
             AudioStatusView(state: model.audioState, retry: model.retryAudio)
+            if let message = model.storageError {
+                HStack {
+                    Label(message, systemImage: "externaldrive.badge.exclamationmark")
+                    Spacer()
+                    Button("Dismiss") { model.storageError = nil }
+                }
+                .padding(8)
+                .background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+            }
 
             PianoView(
                 lowMidi: model.settings.keyboardLowMidi,
@@ -48,6 +58,10 @@ struct ContentView: View {
         }
         .padding(16)
         .frame(minWidth: 860, minHeight: 720)
+        .onDisappear { model.flushSession() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            model.flushSession()
+        }
         .sheet(item: $model.report) { session in
             ReportView(
                 session: session,

@@ -16,6 +16,17 @@ struct ScalePanel: View {
                     ForEach(ScaleSet.presets) { preset in
                         Button(preset.name) { model.load(preset) }
                     }
+                    if let saved = model.userScales, !saved.isEmpty {
+                        Divider()
+                        ForEach(saved) { scale in
+                            Button(scale.name) { model.load(scale) }
+                        }
+                        Menu("Delete") {
+                            ForEach(saved) { scale in
+                                Button(scale.name) { model.deleteScale(scale.id) }
+                            }
+                        }
+                    }
                     Divider()
                     Button("Custom") { model.editScale { $0.name = "Custom" } }
                 }
