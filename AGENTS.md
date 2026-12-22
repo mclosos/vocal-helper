@@ -3,7 +3,7 @@
 Local vocal pitch trainer: the user picks target notes, hears them, sings, and sees the deviation in cents in real time.
 macOS first (Swift, SwiftUI, macOS 26+). iOS may come later. No servers, accounts or ML.
 
-`README.md` describes the behavior; the tests hold the scoring rules and accuracy limits.
+`README.md` and `docs/` describe the behavior; the tests hold the scoring rules and accuracy limits.
 
 ## Principles
 
@@ -11,7 +11,7 @@ macOS first (Swift, SwiftUI, macOS 26+). iOS may come later. No servers, account
 - Reuse before you write. Check Apple frameworks first (AVFAudio, Accelerate/vDSP, Swift Charts, SwiftData), then maintained SPM packages (e.g. AudioKit / SoundpipeAudioKit `PitchTap`), and only then write your own code.
 - New dependency: it must support SPM, macOS and iOS, and be actively maintained. Propose it in one line with the reason before adding it.
 - Maintainability over cleverness: obvious names, small files, no optimization outside the audio hot path.
-- Stay inside the scope described in `README.md`. Don't build new features unless asked.
+- Stay inside the scope described in `README.md` and `docs/`. Don't build new features unless asked.
 
 ## Structure
 
@@ -60,11 +60,12 @@ Update this section if the scaffold changes.
 
 ## When to ask the user
 
-- A request contradicts this file, `README.md` or existing behavior: say what conflicts and ask permission before overriding. Don't silently follow either side.
+- A request contradicts this file, the docs or existing behavior: say what conflicts and ask permission before overriding. Don't silently follow either side.
 - Requirements are vague or ambiguous: ask clarifying questions before writing code.
 
 ## Documentation
 
 - Don't keep dev-history docs: no specs, plans, progress notes, ADRs, changelogs or task write-ups in the repo. Delete working notes before merging.
-- Code and its tests are the documentation for developers. User-facing docs live only in `README.md`, with images in `docs/images/`. Update it when visible behavior changes.
+- Code and its tests are the documentation for developers. User-facing docs are `README.md` (short overview, screenshots, links) and `docs/` (details). Update them when visible behavior changes.
+- Keep docs short, precise and clear. Less text is better.
 - If you find a non-obvious convention, propose adding one line here. Keep this file short.
