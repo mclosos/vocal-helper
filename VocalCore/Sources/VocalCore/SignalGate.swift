@@ -5,8 +5,10 @@ public struct SignalGate: Sendable, Equatable, Codable {
     /// Linear RMS, about -40 dBFS.
     public var minRMS: Float = 0.01
     public var minConfidence: Double = 0.85
-    public var minHz: Double = 65
-    public var maxHz: Double = 1000
+    // Wider than the keyboard (C2 to B5), so that its outer keys can be sung flat or sharp
+    // at any A4 from 400 to 480 Hz.
+    public var minHz: Double = 55
+    public var maxHz: Double = 1200
 
     public init() {}
 

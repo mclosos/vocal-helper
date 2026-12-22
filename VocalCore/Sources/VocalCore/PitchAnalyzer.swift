@@ -11,7 +11,7 @@ public struct AnalysisConfig: Sendable, Equatable {
     }
 
     /// The smallest power of two holding two periods of `minHz`, but at least 2048; hop is a quarter of it.
-    public static func forSampleRate(_ sampleRate: Double, minHz: Double = 65) -> AnalysisConfig {
+    public static func forSampleRate(_ sampleRate: Double, minHz: Double = 55) -> AnalysisConfig {
         let twoPeriods = 2 * Int((sampleRate / minHz).rounded(.up))
         var windowSize = 2048
         while windowSize < twoPeriods { windowSize <<= 1 }

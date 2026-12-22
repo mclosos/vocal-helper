@@ -12,6 +12,8 @@ struct SettingsStore {
               var settings = try? JSONDecoder().decode(TrainerSettings.self, from: Data(json.utf8))
         else { return TrainerSettings() }
         settings.normalize()
+        // The signal limits have no controls, so a stored copy could only be an outdated default.
+        settings.gate = SignalGate()
         return settings
     }
 
