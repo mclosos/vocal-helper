@@ -72,6 +72,11 @@ struct ControlsPanel: View {
                 }
             }
 
+            // Scale practice has no success to reach.
+            if model.mode != .scale {
+                successSection
+            }
+
             Section("Audio") {
                 Picker("Input channel", selection: $model.settings.inputChannel) {
                     // The selection stays listed even if the current device has fewer channels.
@@ -104,6 +109,51 @@ struct ControlsPanel: View {
         .sheet(isPresented: $showsHistory) {
             HistoryView(thresholds: model.settings.thresholds)
         }
+    }
+
+    private var successSection: some View {
+        Section("Success") {
+            Stepper(value: success(\.successGreenRatio), in: 0.5...1, step: 0.05) {
+                Text("Green share ≥ \(model.settings.successGreenRatio, format: .percent.precision(.fractionLength(0)))")
+            }
+            Stepper(value: success(\.successWindow), in: 0.2...2, step: 0.1) {
+                Text("Over the last \(seconds(model.settings.successWindow))")
+            }
+            Stepper(value: success(\.successMinValid), in: 0.1...2, step: 0.05) {
+                Text("Voice for at least \(seconds(model.settings.successMinValid))")
+            }
+            Stepper(value: success(\.onsetIgnore), in: 0...0.5, step: 0.05) {
+                Text("Ignore the attack: \(seconds(model.settings.onsetIgnore))")
+            }
+            Stepper(value: timeout, in: 0...60, step: 5) {
+                Text(model.settings.stepTimeout.map { "Time out after \(Int($0)) s" } ?? "No time out")
+            }
+        }
+    }
+
+    private func seconds(_ value: TimeInterval) -> String {
+        "\(value.formatted(.number.precision(.fractionLength(2)))) s"
+    }
+
+    /// Keeps the values consistent: the required voice cannot exceed the window.
+    private func success(_ keyPath: WritableKeyPath<TrainerSettings, Double>) -> Binding<Double> {
+        Binding(
+            get: { model.settings[keyPath: keyPath] },
+            set: { value in
+                var settings = model.settings
+                settings[keyPath: keyPath] = value
+                settings.normalize()
+                model.settings = settings
+            }
+        )
+    }
+
+    /// Zero stands for no time out.
+    private var timeout: Binding<Double> {
+        Binding(
+            get: { model.settings.stepTimeout ?? 0 },
+            set: { model.settings.stepTimeout = $0 > 0 ? $0 : nil }
+        )
     }
 
     private var mode: Binding<TrainerMode> {
