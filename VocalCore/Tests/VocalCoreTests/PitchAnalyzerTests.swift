@@ -17,6 +17,15 @@ struct PitchAnalyzerTests {
         #expect(AnalysisConfig.forSampleRate(sampleRate) == AnalysisConfig(windowSize: window, hopSize: hop))
     }
 
+    @Test(arguments: [1100.0, 1500, 1975])
+    func aToneAboveTheRangeIsNoSignal(hz: Double) {
+        let analyzer = makeAnalyzer(ring: SampleRingBuffer(capacity: 1))
+        let samples = (0..<4800).map { Float(0.4 * sin(2 * Double.pi * hz * Double($0) / 48000)) }
+        let frames = samples.withUnsafeBufferPointer { analyzer.process($0) }
+        #expect(!frames.isEmpty)
+        #expect(frames.allSatisfy { !$0.isValid })
+    }
+
     @Test func emitsAFramePerHop() {
         let analyzer = makeAnalyzer(ring: SampleRingBuffer(capacity: 1))
         let samples = sine(count: 48000)

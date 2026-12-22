@@ -48,7 +48,9 @@ public final class PitchAnalyzer: @unchecked Sendable {
         self.sampleRate = sampleRate
         self.gate = gate
         self.config = config
-        detector = YINDetector(windowSize: config.windowSize, minHz: gate.minHz, maxHz: gate.maxHz)
+        // Search an octave above the gate's range: otherwise a tone just above it is reported,
+        // with full confidence, an octave lower. The gate rejects what is found up there.
+        detector = YINDetector(windowSize: config.windowSize, minHz: gate.minHz, maxHz: 2 * gate.maxHz)
         window = [Float](repeating: 0, count: config.windowSize)
     }
 
