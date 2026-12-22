@@ -5,75 +5,70 @@ struct ContentView: View {
     @State private var model = TrainerModel()
 
     var body: some View {
-        VStack(spacing: 16) {
-            AudioStatusView(state: model.audioState, retry: model.start)
-            readout
-            ProgressView(value: model.display.level) {
-                Text("Microphone level")
-            }
-            .frame(maxWidth: 280)
+        VStack(spacing: 12) {
+            AudioStatusView(state: model.audioState, retry: model.retryAudio)
 
-            channelPicker
+            PianoView(
+                lowMidi: model.settings.keyboardLowMidi,
+                highMidi: model.settings.keyboardHighMidi,
+                targets: [model.selectedMidi],
+                detectedMidi: model.display.detectedMidi,
+                resultByMidi: resultByMidi,
+                onTap: model.select
+            )
+            .frame(height: 140)
 
-            HStack {
-                Button("Start") { model.start() }
-                    .disabled(isRunning)
-                Button("Stop") { model.stop() }
-                    .disabled(model.audioState == .stopped)
-            }
-
-            Text(status)
-                .foregroundStyle(.secondary)
-        }
-        .padding(24)
-        .frame(minWidth: 480, minHeight: 360)
-    }
-
-    private var channelPicker: some View {
-        VStack(spacing: 4) {
-            Picker("Input channel", selection: $model.settings.inputChannel) {
-                // The selection stays listed even if the current device has fewer channels.
-                ForEach(0..<max(model.channelCount, model.settings.inputChannel + 1), id: \.self) { channel in
-                    Text("Input \(channel + 1)").tag(channel)
+            HStack(alignment: .top, spacing: 16) {
+                VStack(spacing: 16) {
+                    Text(hint)
+                        .font(.headline)
+                    tuner
+                    if let attempt = model.lastAttempt {
+                        AttemptSummary(attempt: attempt, thresholds: model.settings.thresholds)
+                    }
+                    Text(status)
+                        .foregroundStyle(.secondary)
                 }
-            }
-            .frame(maxWidth: 280)
+                .frame(maxWidth: .infinity)
 
-            if let channel = model.unavailableChannel {
-                Text("Input \(channel + 1) is not available on this device, using Input 1.")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                ControlsPanel(model: model)
+                    .frame(width: 320)
             }
         }
+        .padding(16)
+        .frame(minWidth: 860, minHeight: 620)
     }
 
-    private var readout: some View {
-        VStack(spacing: 4) {
-            Text(model.display.noteName ?? "—")
-                .font(.system(size: 72, weight: .bold))
-            Text(model.display.hz.map { "\($0.formatted(.number.precision(.fractionLength(1)))) Hz" } ?? "— Hz")
-                .font(.title2)
-            Text(cents)
-                .font(.title)
+    private var tuner: some View {
+        TunerView(
+            cents: model.display.cents,
+            accuracy: model.settings.thresholds.classify(cents: model.display.cents),
+            detectedNote: model.display.noteName,
+            targetNote: PitchMath.noteName(midi: model.selectedMidi),
+            hz: model.display.hz,
+            level: model.display.level,
+            isClipped: model.display.isClipped,
+            thresholds: model.settings.thresholds
+        )
+    }
+
+    private var resultByMidi: [Int: Accuracy] {
+        guard let attempt = model.lastAttempt else { return [:] }
+        return [model.selectedMidi: model.settings.thresholds.classify(cents: attempt.stats.medianSignedCents)]
+    }
+
+    private var hint: String {
+        switch model.phase {
+        case .idle: "Play the target or press Start, then sing"
+        case .playingReference: "Listen to the target…"
+        case .listening: "Sing now"
+        case .finished: "Target held!"
         }
-        .monospacedDigit()
-    }
-
-    private var cents: String {
-        guard let cents = model.display.centsToNearest else { return "— ¢" }
-        let style = FloatingPointFormatStyle<Double>.number
-            .precision(.fractionLength(0))
-            .sign(strategy: .always(includingZero: false))
-        return "\(cents.formatted(style)) ¢"
-    }
-
-    private var isRunning: Bool {
-        if case .running = model.audioState { true } else { false }
     }
 
     private var status: String {
         switch model.audioState {
-        case .stopped: "Stopped"
+        case .stopped: "Microphone off"
         case .permissionDenied: "Microphone access denied"
         case .noInputDevice: "No input device"
         case let .running(sampleRate, _, channel):

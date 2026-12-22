@@ -7,6 +7,11 @@ struct TrainerSettingsTests {
         try JSONDecoder().decode(TrainerSettings.self, from: Data(json.utf8))
     }
 
+    @Test(arguments: [(57, 57), (46, 47), (69, 64)])
+    func clampingToTheKeyboard(midi: Int, expected: Int) {
+        #expect(TrainerSettings().clampedToKeyboard(midi) == expected)
+    }
+
     @Test func codableRoundTrip() throws {
         var settings = TrainerSettings()
         settings.a4 = 442

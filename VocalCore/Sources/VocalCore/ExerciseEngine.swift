@@ -32,8 +32,9 @@ public struct ExerciseEngine: Sendable {
     /// because analysis lags about 50 ms behind the speaker and the tone needs time to die away.
     private static let referenceTail: TimeInterval = 0.15
 
-    private let settings: TrainerSettings
-    private let frameDuration: TimeInterval
+    /// Changes apply from the next attempt on; a live one keeps the values it started with.
+    public var settings: TrainerSettings
+    public var frameDuration: TimeInterval
     private var skipsReferenceTail = false
     /// Timestamp of the first frame of the current listening phase.
     private var listeningStart: TimeInterval?

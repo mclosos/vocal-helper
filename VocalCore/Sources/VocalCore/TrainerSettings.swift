@@ -45,6 +45,11 @@ public struct TrainerSettings: Sendable, Equatable, Codable {
         try decode(.recordRawAudio, into: &recordRawAudio)
     }
 
+    /// The closest note within the keyboard range.
+    public func clampedToKeyboard(_ midi: Int) -> Int {
+        max(keyboardLowMidi, min(keyboardHighMidi, midi))
+    }
+
     /// Brings out-of-range values back into range.
     public mutating func normalize() {
         a4 = min(480, max(400, a4))
