@@ -12,14 +12,17 @@ struct ContentView: View {
                 lowMidi: model.settings.keyboardLowMidi,
                 highMidi: model.settings.keyboardHighMidi,
                 targets: targets,
+                allowed: model.mode == .scale ? Set(model.scale.allowedMidis) : nil,
                 detectedMidi: model.display.detectedMidi,
                 resultByMidi: resultByMidi,
                 onTap: model.tapKey
             )
             .frame(height: 140)
 
-            if model.mode == .sequence {
-                SequenceStripView(model: model)
+            switch model.mode {
+            case .single: EmptyView()
+            case .sequence: SequenceStripView(model: model)
+            case .scale: ScalePanel(model: model)
             }
 
             HStack(alignment: .top, spacing: 16) {
@@ -27,6 +30,10 @@ struct ContentView: View {
                     Text(hint)
                         .font(.headline)
                     tuner
+                    if model.mode == .scale {
+                        Text(membership)
+                            .font(.title3)
+                    }
                     if let attempt = model.attempts.last {
                         AttemptSummary(attempt: attempt, thresholds: model.settings.thresholds)
                     }
@@ -60,6 +67,7 @@ struct ContentView: View {
         switch model.mode {
         case .single: [model.selectedMidi]
         case .sequence: Set(model.sequence.notes)
+        case .scale: []
         }
     }
 
@@ -75,11 +83,23 @@ struct ContentView: View {
         return results
     }
 
+    /// Whether the sung note belongs to the set and the range.
+    private var membership: String {
+        guard let midi = model.display.detectedMidi else { return " " }
+        let name = PitchMath.noteName(midi: midi)
+        let inSet = model.scale.pitchClasses.contains(PitchMath.pitchClass(midi: midi))
+        if !model.scale.isInRange(midi: midi) {
+            return inSet ? "\(name): out of range" : "\(name): out of set, out of range"
+        }
+        return inSet ? "\(name): in set" : "\(name): out of set"
+    }
+
     private var hint: String {
         switch model.phase {
-        case .idle: "Play the target or press Start, then sing"
+        case .idle:
+            model.mode == .scale ? "Press Start, then sing" : "Play the target or press Start, then sing"
         case .playingReference: "Listen to the target…"
-        case .listening: "Sing now"
+        case .listening: model.mode == .scale ? "Sing any allowed note" : "Sing now"
         case .finished: "Target held!"
         }
     }

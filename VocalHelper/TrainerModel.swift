@@ -3,12 +3,13 @@ import Observation
 import VocalCore
 
 enum TrainerMode: String, CaseIterable {
-    case single, sequence
+    case single, sequence, scale
 
     var title: String {
         switch self {
         case .single: "Single note"
         case .sequence: "Sequence"
+        case .scale: "Scale"
         }
     }
 }
@@ -21,6 +22,8 @@ final class TrainerModel {
         var hz: Double?
         var noteName: String?
         var detectedMidi: Int?
+        /// The note `cents` is measured against.
+        var targetMidi: Int?
         /// Smoothed, relative to the target.
         var cents: Double?
         /// Linear RMS.
@@ -36,6 +39,8 @@ final class TrainerModel {
     /// The target of the single-note mode.
     private(set) var selectedMidi = 57
     private(set) var sequence = NoteSequence.presets[0]
+    /// The allowed notes of the scale mode.
+    private(set) var scale = ScaleSet.presets[0]
     private(set) var phase = ExercisePhase.idle
     private(set) var steps: [Step] = []
     private(set) var currentIndex = 0
@@ -55,6 +60,8 @@ final class TrainerModel {
         switch mode {
         case .single: selectedMidi
         case .sequence: steps.indices.contains(currentIndex) ? Self.note(of: steps[currentIndex]) : nil
+        // Follows the voice.
+        case .scale: display.targetMidi
         }
     }
 
@@ -112,6 +119,8 @@ final class TrainerModel {
             guard canEditSequence else { return }
             editSequence { $0.append(midi) }
             preview(midi)
+        case .scale:
+            preview(midi)
         }
     }
 
@@ -121,7 +130,8 @@ final class TrainerModel {
 
     /// Plays the target, then listens.
     func playTarget() {
-        guard let midi = targetMidi else { return }
+        // Scale practice has no target to play.
+        guard mode != .scale, let midi = targetMidi else { return }
         play { [self] in
             await ensureInput()
             guard !Task.isCancelled else { return }
@@ -205,6 +215,21 @@ final class TrainerModel {
         load(NoteSequence(name: "New sequence"))
     }
 
+    func load(_ scale: ScaleSet) {
+        replaceScale(with: scale)
+    }
+
+    /// Editing a preset makes a copy of it.
+    func editScale(_ edit: (inout ScaleSet) -> Void) {
+        var edited = scale
+        edit(&edited)
+        guard edited != scale else { return }
+        if ScaleSet.presets.contains(where: { $0.id == edited.id }) {
+            edited.id = UUID()
+        }
+        replaceScale(with: edited)
+    }
+
     func retryAudio() {
         Task { await input.start(channel: settings.inputChannel) }
     }
@@ -242,13 +267,14 @@ final class TrainerModel {
         )
     }
 
-    /// Plays a note without starting an attempt.
+    /// Plays a note without grading it; a scale practice that was running goes on afterwards.
     private func preview(_ midi: Int) {
+        let resumes = mode == .scale && phase == .listening
         play { [self] in
             updateEngine { $0.referenceStarted() }
             await playTone(midi)
             guard !Task.isCancelled else { return }
-            endReference(listen: false)
+            endReference(listen: resumes)
         }
     }
 
@@ -280,10 +306,22 @@ final class TrainerModel {
         rebuildEngine()
     }
 
+    /// Practice goes on with the new set if it was running.
+    private func replaceScale(with scale: ScaleSet) {
+        let resumes = phase == .listening
+        leaveExercise()
+        self.scale = scale
+        rebuildEngine()
+        if resumes {
+            updateEngine { $0.startListening() }
+        }
+    }
+
     private func rebuildEngine() {
         let newSteps = switch mode {
         case .single: [Step(rule: .note(midi: selectedMidi))]
         case .sequence: sequence.makeSteps()
+        case .scale: [Step(rule: .scale(scale))]
         }
         engine = ExerciseEngine(steps: newSteps, settings: settings, frameDuration: engine.frameDuration)
         steps = newSteps
@@ -371,7 +409,10 @@ final class TrainerModel {
             let midi = PitchMath.nearestMidi(toHz: hz, a4: settings.a4)
             display.detectedMidi = midi
             display.noteName = PitchMath.noteName(midi: midi)
-            if let targetMidi {
+            display.targetMidi = mode == .scale
+                ? scale.nearestAllowedMidi(toHz: hz, a4: settings.a4)
+                : targetMidi
+            if let targetMidi = display.targetMidi {
                 let target = PitchMath.hz(fromMidi: Double(targetMidi), a4: settings.a4)
                 display.cents = PitchMath.cents(hz, relativeTo: target)
             }

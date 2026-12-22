@@ -16,7 +16,7 @@ struct ControlsPanel: View {
                 HStack {
                     Button("Play target") { model.playTarget() }
                         .keyboardShortcut(.space, modifiers: [])
-                        .disabled(model.targetMidi == nil)
+                        .disabled(model.mode == .scale || model.targetMidi == nil)
                     Button("Repeat") { model.repeatStep() }
                         .keyboardShortcut("r", modifiers: [])
                 }
@@ -47,6 +47,8 @@ struct ControlsPanel: View {
                         }
                     }
                     Toggle("Advance after a hit", isOn: $model.settings.autoAdvance)
+                case .scale:
+                    EmptyView()
                 }
             }
 
